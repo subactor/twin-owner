@@ -1,7 +1,7 @@
 {
   "schema": "new-project.intent/v3",
   "ticket": "ticket-001",
-  "summary": "Package Twin Owner for offline observation and owner advice",
+  "summary": "Distribute an offline, advisory-only Twin Owner 0.6 package with a reproducible CLI and independent publication gates.",
   "workstream": "integration",
   "classification": {
     "kind": "SERVICE",
@@ -34,5 +34,109 @@
   "stacks": [],
   "dependsOn": [],
   "conflictsWith": [],
-  "integrationTicket": null
+  "integrationTicket": null,
+  "placement": {
+    "home": "subactor",
+    "runtimeOwner": "subactor",
+    "shape": "runtime_service",
+    "adopt": [
+      "wellmanifest/new-project",
+      "wellmanifest/docs",
+      "wellmanifest/worktrees",
+      "wellmanifest/semver"
+    ]
+  },
+  "delivery": {
+    "acceptedBaseSha": "fddd3dd88f8c6dc84e252f19fe7269908a43fbec",
+    "targetBranch": "main",
+    "outcome": "Install twin-owner from a wheel or source distribution and run the offline CLI, with no live queue, mutable service or external model dependency.",
+    "nonGoals": [
+      "Changing the installed observer or active inbox",
+      "Granting permission or independently accepting Atlas work",
+      "Hosting private lab records or generated state",
+      "Deploying a service or contacting a model"
+    ],
+    "complexity": "L",
+    "estimatedMinutes": 90,
+    "budgets": {
+      "maxImplementationFiles": 15,
+      "maxAffectedComponents": 4,
+      "maxPublicInterfaceChanges": 1,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Keep the small standard-library observer, SQLite maintenance and bounded advisory logic together in one installable Python package. Bundle only synthetic examples and keep state in explicitly selected directories.",
+      "components": [
+        {
+          "name": "distribution",
+          "paths": [
+            "pyproject.toml",
+            "VERSION",
+            "goal.yaml",
+            "README.md"
+          ]
+        },
+        {
+          "name": "observer",
+          "paths": [
+            "twin_owner/**"
+          ]
+        },
+        {
+          "name": "offline tests",
+          "paths": [
+            "tests/test_continuous.py",
+            "tests/test_maintenance.py",
+            "tests/test_owner.py"
+          ]
+        },
+        {
+          "name": "independent verification",
+          "paths": [
+            ".github/workflows/test.yml",
+            ".governance/required-checks.json"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [
+        "Install the twin-owner command and support execution as a Python module or local zipapp."
+      ],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Keep active services on their original executable. Use the earlier observer with a verified separate schema-1 restore. Preserve released packages and use a corrective version if needed."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "python -m unittest discover -s tests -v"
+        ],
+        "evidence": "Repeat snapshots, HOLD recovery, suspension, synthetic recommendations, fresh-file backup and restore, and zipapp parity are covered by tests."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "python -m build",
+          "python -m twine check --strict dist/*"
+        ],
+        "evidence": "Validate both artifacts, their entry points and synthetic resources from clean environments outside the repository."
+      },
+      {
+        "criterion": "AC-03",
+        "commands": [
+          "./project/governance-check.sh",
+          "wellman check",
+          "goal -a --no-publish --delivery-mode pull-request"
+        ],
+        "evidence": "Require protected review at the exact head. Only after merge, run Goal publish-only against the matching main and verify both public artifacts."
+      }
+    ]
+  }
 }

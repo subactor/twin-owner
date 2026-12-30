@@ -1,0 +1,13 @@
+{
+  "spec": "digitaltwin-run/owner@0.6-draft",
+  "identity": "demo-owner",
+  "capability": "package-review",
+  "level": "L2",
+  "revoked": false,
+  "stopped": false,
+  "authority": "NONE",
+  "knowledge": ["package-rules-v1"],
+  "goal": "reproducible-package",
+  "limits": {"minutes": 60, "cost": 100, "risk": 20, "min_quality": 80},
+  "weights": {"quality": 50, "minutes": 20, "cost": 20, "risk": 10}
+}
