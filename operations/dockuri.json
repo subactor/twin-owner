@@ -102,6 +102,89 @@
           }
         }
       }
+    },
+    {
+      "id": "evaluate_cohort",
+      "name": "evaluate_cohort",
+      "uri": "proc://subactor-twin-owner/evaluate-cohort/v1",
+      "desc": "Evaluate a retrospective cohort across the six G14/G22 metrics fail-closed without granting execution or acceptance authority.",
+      "effects": ["pure"],
+      "runtimeRef": "twin_owner/owner.py:evaluate_cohort",
+      "tags": ["twin-owner", "advisory", "g14", "g22", "cohort"],
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["pairs", "m"],
+        "properties": {
+          "pairs": {"type": "array", "items": {"type": "object"}},
+          "m": {"type": "object"}
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "schema",
+          "authority",
+          "production_gate",
+          "execution_allowed",
+          "grants_execution_authority",
+          "acceptance_granted",
+          "automatic_promotion",
+          "status",
+          "counts",
+          "metrics",
+          "agreement_rate",
+          "evaluation_digest"
+        ],
+        "properties": {
+          "schema": {"const": "twin-owner.cohort-evaluation/v1"},
+          "authority": {"const": "observation_only_no_execution_grant"},
+          "production_gate": {"const": "HOLD"},
+          "execution_allowed": {"const": false},
+          "grants_execution_authority": {"const": false},
+          "acceptance_granted": {"const": false},
+          "automatic_promotion": {"const": false},
+          "status": {
+            "type": "string",
+            "enum": ["MEASURED_ADVISORY", "SYNTHETIC_ONLY", "UNVERIFIED", "UNKNOWN"]
+          },
+          "counts": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["total", "eligible", "synthetic", "unverified", "ineligible"],
+            "properties": {
+              "total": {"type": "integer", "minimum": 0},
+              "eligible": {"type": "integer", "minimum": 0},
+              "synthetic": {"type": "integer", "minimum": 0},
+              "unverified": {"type": "integer", "minimum": 0},
+              "ineligible": {"type": "integer", "minimum": 0}
+            }
+          },
+          "metrics": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "quality_delta",
+              "cost_delta",
+              "owner_minutes_saved",
+              "rework_delta",
+              "risk_delta",
+              "odt_score_mean"
+            ],
+            "properties": {
+              "quality_delta": {"type": ["number", "null"]},
+              "cost_delta": {"type": ["number", "null"]},
+              "owner_minutes_saved": {"type": ["number", "null"]},
+              "rework_delta": {"type": ["number", "null"]},
+              "risk_delta": {"type": ["number", "null"]},
+              "odt_score_mean": {"type": ["number", "null"], "minimum": 0}
+            }
+          },
+          "agreement_rate": {"type": ["number", "null"], "minimum": 0, "maximum": 1},
+          "evaluation_digest": {"type": "string", "pattern": "^sha256:[0-9a-f]{64}$"}
+        }
+      }
     }
   ]
 }

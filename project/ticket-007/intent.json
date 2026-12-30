@@ -1,0 +1,73 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-007",
+  "summary": "Register G14/G22 evaluate_cohort as closed DockURI operation",
+  "workstream": "integration",
+  "classification": {
+    "kind": "FEATURE",
+    "priority": "P1",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-007/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "operations/dockuri.json"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "c767f93dcf1be9ef224342e2b2bc3676c7a4e3fb",
+    "targetBranch": "main",
+    "outcome": "Register twin_owner/owner.py:evaluate_cohort as the 4th pure, recursively closed, zero-$ref Draft 2020-12 operation in operations/dockuri.json (proc://subactor-twin-owner/evaluate-cohort/v1) for CoTutorial discovery.",
+    "nonGoals": [
+      "Do not modify twin_owner/**, tests/**, or dist/** artifacts.",
+      "Do not grant execution authority or mutate owner/ticket state."
+    ],
+    "complexity": "XS",
+    "estimatedMinutes": 10,
+    "budgets": {
+      "maxImplementationFiles": 1,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Append evaluate_cohort to operations/dockuri.json under wellmanifest.dockuri/manifest/v1 matching the exact contract of twin_owner/owner.py:evaluate_cohort with closed root, counts, and metrics objects and zero $ref.",
+      "components": [
+        {
+          "name": "twin-owner-dockuri-catalog",
+          "paths": [
+            "operations/dockuri.json"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the merge commit."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "python3 -B -W error::ResourceWarning -m unittest discover -s tests -v",
+          "./project/governance-check.sh"
+        ],
+        "evidence": "All 58 unit tests pass against the 4-op manifest (6 closed objects, 1 typed map, zero $ref), and governance passes."
+      }
+    ]
+  }
+}
