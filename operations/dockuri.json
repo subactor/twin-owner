@@ -1,0 +1,107 @@
+{
+  "schema": "wellmanifest.dockuri/manifest/v1",
+  "app": "subactor-twin-owner",
+  "repository": "https://github.com/subactor/twin-owner",
+  "authority": "catalog_only_no_execution_grant",
+  "grants_execution_authority": false,
+  "operations": [
+    {
+      "id": "classify_case",
+      "name": "classify_case",
+      "uri": "proc://subactor-twin-owner/classify-case/v1",
+      "desc": "Classify a single owner case dict into RECOMMEND_REVIEW, REVIEW_REQUIRED, or HOLD without granting execution authority.",
+      "effects": ["pure"],
+      "runtimeRef": "twin_owner/__main__.py:classify",
+      "tags": ["twin-owner", "advisory", "classify"],
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["c"],
+        "properties": {
+          "c": {"type": "object"}
+        }
+      },
+      "outputSchema": {
+        "type": "string",
+        "enum": ["RECOMMEND_REVIEW", "HOLD", "REVIEW_REQUIRED"]
+      }
+    },
+    {
+      "id": "predict_history",
+      "name": "predict_history",
+      "uri": "proc://subactor-twin-owner/predict-history/v1",
+      "desc": "Compute deterministic advisory label prediction and support count from confirmed historical owner decisions.",
+      "effects": ["pure"],
+      "runtimeRef": "twin_owner/owner.py:predict",
+      "tags": ["twin-owner", "advisory", "predict"],
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["history", "case"],
+        "properties": {
+          "history": {
+            "type": "array",
+            "items": {"type": "object"}
+          },
+          "case": {"type": "object"}
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["support", "counts", "prediction"],
+        "properties": {
+          "support": {"type": "integer", "minimum": 0},
+          "counts": {
+            "type": "object",
+            "additionalProperties": {"type": "integer", "minimum": 0}
+          },
+          "prediction": {
+            "type": "string",
+            "enum": ["RECOMMEND_REVIEW", "HOLD", "REVIEW_REQUIRED", "ABSTAIN"]
+          }
+        }
+      }
+    },
+    {
+      "id": "compare_synthetic_pair",
+      "name": "compare_synthetic_pair",
+      "uri": "proc://subactor-twin-owner/compare-synthetic-pair/v1",
+      "desc": "Compare a synthetic owner/twin result pair against manifest limits and weights to compute ODT_score read-only.",
+      "effects": ["pure"],
+      "runtimeRef": "twin_owner/owner.py:compare",
+      "tags": ["twin-owner", "advisory", "compare", "odt"],
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["pair", "case_id", "m"],
+        "properties": {
+          "pair": {"type": ["object", "null"]},
+          "case_id": {"type": "string"},
+          "m": {"type": "object"}
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["status", "ODT_score"],
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": ["NOT_RUN", "INELIGIBLE", "SYNTHETIC_PAIR"]
+          },
+          "ODT_score": {"type": ["number", "null"]},
+          "utility": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["owner", "twin"],
+            "properties": {
+              "owner": {"type": "number"},
+              "twin": {"type": "number"}
+            }
+          }
+        }
+      }
+    }
+  ]
+}
