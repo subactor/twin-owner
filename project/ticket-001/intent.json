@@ -1,0 +1,38 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-001",
+  "summary": "Package Twin Owner for offline observation and owner advice",
+  "workstream": "integration",
+  "classification": {
+    "kind": "SERVICE",
+    "priority": "P1",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-001/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    ".github/workflows/test.yml",
+    ".governance/required-checks.json",
+    "README.md",
+    "VERSION",
+    "goal.yaml",
+    "pyproject.toml",
+    "tests/test_continuous.py",
+    "tests/test_maintenance.py",
+    "tests/test_owner.py",
+    "twin_owner/__init__.py",
+    "twin_owner/__main__.py",
+    "twin_owner/maintenance.py",
+    "twin_owner/owner-demo.json",
+    "twin_owner/owner.py",
+    "twin_owner/owner.wellmanifest.yaml"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null
+}

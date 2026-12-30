@@ -1,0 +1,44 @@
+# Development environments and generated Python files
+/.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+*.egg
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+.coverage
+/htmlcov/
+/.goal_test_report.xml
+/owner-twin.pyz
+/.agent-state/
+*.log
+
+# Local input, sessions, databases and backup pairs
+.env
+.env.*
+!.env.example
+*.sqlite
+*.sqlite.*
+*.sqlite-*
+*.sqlite3
+*.sqlite3.*
+*.sqlite3-*
+*.db
+*.db-*
+/lab/state/
+/lab/inbox/
+/lab/work/
+/lab/*.json
+/private/
+/out/
+
+# Managed checkout and runtime directories
+/.worktrees/
+/.subactor/leases/
+/.subactor/sessions/
+/.subactor/recovery/
+/.subactor/receipts/
+/.subactor/cache/
+/.subactor/snapshots/
