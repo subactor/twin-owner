@@ -1,0 +1,82 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-015",
+  "summary": "Publish the new SQLite schema and version atomically",
+  "workstream": "integration",
+  "classification": {
+    "kind": "BUG",
+    "priority": "P1",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-015/**",
+    "tests/test_maintenance.py",
+    "twin_owner/__main__.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "befdf193070a63aea5e121c068ffd8195f9f4df9",
+    "targetBranch": "main",
+    "outcome": "Address the reproducible startup defect found while investigating subactor/twin-owner#23. Commit SQLite schema creation and its version together or roll back both.",
+    "nonGoals": [
+      "No change to the schema, event layout, durability settings, timeout limits or backup format.",
+      "No service replacement, queue mutation, package publication or claim about the root cause of one delayed result."
+    ],
+    "complexity": "S",
+    "estimatedMinutes": 29,
+    "budgets": {
+      "maxImplementationFiles": 2,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 1,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Keep the existing schema, WAL and FULL synchronization. Enclose table creation and the application version stamp in one explicit SQLite transaction. Reject a newer schema before mutation. Verify failures and retry on isolated databases. The manifest counts the existing CLI module as one public path. No CLI option, output format or exit code changes.",
+      "components": [
+        {
+          "name": "Local SQLite initialization",
+          "paths": [
+            "twin_owner/__main__.py",
+            "tests/test_maintenance.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert this transaction change through protected delivery if required. The database format remains version 1 and existing backups remain valid."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "python -B -W error::ResourceWarning -m unittest discover -s tests -p test_maintenance.py -v"
+        ],
+        "evidence": "Faults at the second table and version write leave no partially initialized schema. Existing rows, version checks, FULL synchronization and recovery survive."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "python -B -W error::ResourceWarning -m unittest discover -s tests -v",
+          "python -B -m pytest -q tests/",
+          "./project/governance-check.sh",
+          "wellman check"
+        ],
+        "evidence": "Exercise the CLI process restart with unchanged limits and run the complete suite and repository checks. Keep release, review, timing and local scanner observations separate."
+      }
+    ]
+  }
+}
