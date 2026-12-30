@@ -1,0 +1,79 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-009",
+  "summary": "Bump twin-owner version to 0.6.1 for wheel parity",
+  "workstream": "integration",
+  "classification": {
+    "kind": "SERVICE",
+    "priority": "P1",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-009/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "VERSION",
+    "pyproject.toml",
+    "twin_owner/__init__.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "e5cbfb63fa4e49427cf1bdffbc37e17077cac43b",
+    "targetBranch": "main",
+    "outcome": "Bump twin-owner package version from 0.6.0 to 0.6.1 across VERSION, pyproject.toml, and twin_owner/__init__.py so a fresh local 0.6.1 wheel restores wellmanifest/python byte-for-byte parity without overwriting the published 0.6.0 artifact.",
+    "nonGoals": [
+      "Do not modify runtime behavior, operations/dockuri.json, or dependency bounds.",
+      "Do not overwrite dist/twin_owner-0.6.0-* or upload to PyPI."
+    ],
+    "complexity": "S",
+    "estimatedMinutes": 10,
+    "budgets": {
+      "maxImplementationFiles": 3,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Synchronize VERSION, pyproject.toml, and twin_owner/__init__.py at 0.6.1.",
+      "components": [
+        {
+          "name": "package-version",
+          "paths": [
+            "VERSION",
+            "pyproject.toml",
+            "twin_owner/__init__.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the version bump commit."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "PYTHONDONTWRITEBYTECODE=1 python3 -B -W error::ResourceWarning -m unittest discover -s tests -q",
+          "ruff check twin_owner/__init__.py",
+          "PYTHONDONTWRITEBYTECODE=1 ./project/governance-check.sh",
+          "PYTHONDONTWRITEBYTECODE=1 wellman check"
+        ],
+        "evidence": "All tests pass, ruff clean, GOV-PASS, and wellman check reports 0 errors."
+      }
+    ]
+  }
+}
