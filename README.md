@@ -81,3 +81,12 @@ cp -R twin_owner build/zipapp/
 python -m zipapp build/zipapp -m twin_owner.__main__:main -o owner-twin.pyz
 python owner-twin.pyz advise
 ```
+
+## Documentation for operators and contributors
+
+The [documentation manifest](.governance/docs.json) identifies the policy for this
+repository. Before preparing an operating procedure or a qualification report,
+check the [pinned Wellmanifest standard](https://github.com/wellmanifest/docs/blob/3c44d73f5c8c80d4db7c46777b9fc82439343d3f/docs/standard/POLICY.md)
+against an independently trusted checkout. Keep raw observations, state and
+backups private. A document check covers placement and structure. Approval and
+permission to operate require separate evidence.
