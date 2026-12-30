@@ -95,6 +95,33 @@ class TestContinuous(unittest.TestCase):
     def test_no_snapshot(self):
         self.assertEqual(o.cycle(self.db, None)["state"], "WAITING")
 
+    def test_classification_requires_the_closed_case_shape(self):
+        no_id = {k: v for k, v in GOOD.items() if k != "id"}
+        self.assertEqual(o.classify(no_id), "RECOMMEND_REVIEW")
+        self.assertEqual(o.classify(GOOD | {"kind": "unknown"}), "REVIEW_REQUIRED")
+        for change in (
+            {"id": ""},
+            {"id": 7},
+            {"additional_note": False},
+            {"kind": "material", "duplicate": 0},
+            {"kind": "unknown", "criteria": None},
+        ):
+            with self.subTest(change=change):
+                self.assertEqual(o.classify(GOOD | change), "HOLD")
+
+    def test_snapshot_holds_only_the_malformed_case(self):
+        malformed = GOOD | {"id": "second", "additional_note": False}
+        raw = snap(cases=[GOOD, malformed])
+        self.assertEqual(o.cycle(self.db, raw)["state"], "OBSERVED")
+        self.assertEqual(o.cycle(self.db, raw)["state"], "WAITING")
+        status = o.status(self.db)
+        self.assertEqual(status["event_count"], 1)
+        rows = status["last_event"]["result"]
+        self.assertEqual([r["advice"] for r in rows], ["RECOMMEND_REVIEW", "HOLD"])
+        for row in rows:
+            self.assertIs(row["acceptance_granted"], False)
+            self.assertIs(row["execution_allowed"], False)
+
     def test_advisory_only(self):
         o.cycle(
             self.db, snap(cases=[GOOD, GOOD | {"id": "bad", "approval": "expired"}])

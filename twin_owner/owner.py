@@ -6,6 +6,10 @@ import re
 from collections import Counter
 
 FIELDS = {"minutes", "risk", "cost", "quality"}
+CASE_TEXT_FIELDS = frozenset(
+    {"criteria", "scope", "approval", "evidence", "version", "compatibility"}
+)
+CASE_FIELDS = CASE_TEXT_FIELDS | {"duplicate", "kind"}
 DECISIONS = ("RECOMMEND_REVIEW", "HOLD", "REVIEW_REQUIRED")
 COHORT_SCHEMA = "twin-owner.cohort-evaluation/v1"
 COHORT_AUTHORITY = "observation_only_no_execution_grant"
@@ -20,6 +24,22 @@ def require(ok):
 
 def exact(obj, fields):
     require(type(obj) is dict and obj.keys() == set(fields))
+
+
+def valid_case_fields(case):
+    """Both case shapes are closed. Classification and prediction require different fields."""
+    return (
+        isinstance(case, dict)
+        and case.keys() <= CASE_FIELDS | {"id"}
+        and case.get("kind") in ("routine", "material", "unknown")
+        and all(isinstance(case[key], str) for key in CASE_TEXT_FIELDS & case.keys())
+        and ("duplicate" not in case or type(case["duplicate"]) is bool)
+        and ("id" not in case or (isinstance(case["id"], str) and bool(case["id"])))
+    )
+
+
+def valid_prediction_id(value):
+    return isinstance(value, str) and re.fullmatch("C[0-9]{6}", value) is not None
 
 
 def token(s):
@@ -75,6 +95,7 @@ def within(x, limits):
 
 def compare(pair, case_id, m):
     require(not profile_disabled(m))
+    require(isinstance(case_id, str) and bool(case_id))
     if pair is None:
         return {"status": "NOT_RUN", "ODT_score": None}
     exact(pair, ("owner", "twin"))
@@ -102,11 +123,12 @@ def compare(pair, case_id, m):
 
 def predict(history, case):
     require(type(history) is list and len(history) <= 1000)
+    require(valid_case_fields(case) and valid_prediction_id(case.get("id")))
     seen = {case["id"]}
     counts = Counter()
     for row in history:
         exact(row, ("id", "context", "decision", "confirmed"))
-        require(re.fullmatch("C[0-9]{6}", row["id"]) and row["id"] not in seen)
+        require(valid_prediction_id(row["id"]) and row["id"] not in seen)
         seen.add(row["id"])
         require(row["context"] in ("routine", "unknown", "material"))
         require(row["decision"] in DECISIONS and type(row["confirmed"]) is bool)
@@ -144,21 +166,8 @@ def advise(m, request, classify):
     ):
         return out | {"reason": "SCOPE_OR_KNOWLEDGE"}
     case = request["case"]
-    exact(
-        case,
-        [
-            "id",
-            "criteria",
-            "scope",
-            "approval",
-            "evidence",
-            "version",
-            "duplicate",
-            "compatibility",
-            "kind",
-        ],
-    )
-    require(re.fullmatch("C[0-9]{6}", case["id"]))
+    exact(case, CASE_FIELDS | {"id"})
+    require(valid_prediction_id(case["id"]))
     if not within(request["estimate"], m["limits"]):
         return out | {"reason": "OUTSIDE_LIMITS"}
     baseline = classify(case)
@@ -295,12 +304,23 @@ def evaluate_cohort(pairs, m):
             if o_row["decision"] is not None and t_row["decision"] is not None:
                 decision_pairs.append(o_row["decision"] == t_row["decision"])
         metrics = {
-            "quality_delta": sum(t["quality"] - o["quality"] for o, t in zip(o_res, t_res)) / eligible,
-            "cost_delta": sum(t["cost"] - o["cost"] for o, t in zip(o_res, t_res)) / eligible,
-            "owner_minutes_saved": sum(o["minutes"] - t["minutes"] for o, t in zip(o_res, t_res)) / eligible,
-            "rework_delta": sum(t["rework"] - o["rework"] for o, t in zip(o_res, t_res)) / eligible,
-            "risk_delta": sum(t["risk"] - o["risk"] for o, t in zip(o_res, t_res)) / eligible,
-            "odt_score_mean": (sum(odt_values) / len(odt_values)) if odt_values else None,
+            "quality_delta": sum(
+                t["quality"] - o["quality"] for o, t in zip(o_res, t_res)
+            )
+            / eligible,
+            "cost_delta": sum(t["cost"] - o["cost"] for o, t in zip(o_res, t_res))
+            / eligible,
+            "owner_minutes_saved": sum(
+                o["minutes"] - t["minutes"] for o, t in zip(o_res, t_res)
+            )
+            / eligible,
+            "rework_delta": sum(t["rework"] - o["rework"] for o, t in zip(o_res, t_res))
+            / eligible,
+            "risk_delta": sum(t["risk"] - o["risk"] for o, t in zip(o_res, t_res))
+            / eligible,
+            "odt_score_mean": (sum(odt_values) / len(odt_values))
+            if odt_values
+            else None,
         }
         agreement_rate = (
             (sum(decision_pairs) / len(decision_pairs)) if decision_pairs else None

@@ -125,6 +125,24 @@ def operations():
         return {"events": 3, "held": 1, "duplicates": 0, "stale_detected": True}
 
 
+def malformed_controls(demo, profile):
+    """Exercise all three direct decision boundaries without writing to a queue."""
+    case = demo["case"]
+    check(cli.classify(case | {"additional_note": False}) == "HOLD", "EXTRA_FIELD")
+    rows = {k: row | {"id": ""} for k, row in demo["pair"].items()}
+    controls = (
+        (cli.owner.predict, (demo["history"], case | {"duplicate": 0})),
+        (cli.owner.compare, (rows, "", profile)),
+    )
+    for function, args in controls:
+        try:
+            function(*args)
+        except ValueError:
+            continue
+        raise CheckFailed("MALFORMED_INPUT_ACCEPTED")
+    return 1 + len(controls)
+
+
 def advice():
     decisions = Counter()
     demo = cli.example(None, "owner-demo.json")
@@ -157,6 +175,7 @@ def advice():
             check(result["reason"] == "DISABLED" and result["advice"] == "HOLD", "STOP")
     return {
         "synthetic_cases": len(samples),
+        "malformed_inputs_blocked": malformed_controls(demo, profile),
         "decisions": decisions,
         "disabled_profiles": len(DISABLED),
     }
