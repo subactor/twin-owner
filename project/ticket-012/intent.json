@@ -1,0 +1,104 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-012",
+  "summary": "Honor disabled profiles before comparing pairs and evaluating cohorts",
+  "workstream": "integration",
+  "classification": {
+    "kind": "BUG",
+    "priority": "P0",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-012/**",
+    "twin_owner/__main__.py",
+    "twin_owner/owner.py",
+    "tests/test_owner.py",
+    "operations/dockuri.json"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "e5cbfb63fa4e49427cf1bdffbc37e17077cac43b",
+    "targetBranch": "main",
+    "outcome": "Resolve subactor/twin-owner#19 by enforcing stopped, revoked and L0 profiles on direct pair comparisons, cohort evaluation and the corresponding CLI and contracts.",
+    "nonGoals": [
+      "Changing the scoring formula, evidence trust model, data, queue access or permissions",
+      "Publishing a package or replacing an installed service"
+    ],
+    "complexity": "M",
+    "estimatedMinutes": 60,
+    "budgets": {
+      "maxImplementationFiles": 4,
+      "maxAffectedComponents": 3,
+      "maxPublicInterfaceChanges": 2,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Share the existing disabled profile predicate. Validate the manifest before consuming input. Reject disabled calls in the two operation preconditions and domain functions. Use the existing non-success HOLD response for the CLI.",
+      "components": [
+        {
+          "name": "Profile enforcement",
+          "paths": [
+            "twin_owner/__main__.py",
+            "twin_owner/owner.py"
+          ]
+        },
+        {
+          "name": "Regression coverage",
+          "paths": [
+            "tests/test_owner.py"
+          ]
+        },
+        {
+          "name": "DockURI inputs",
+          "paths": [
+            "operations/dockuri.json"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [
+        "Tighten preconditions on compare_synthetic_pair and evaluate_cohort for disabled profiles.",
+        "Report a disabled cohort command as HOLD with exit 2 before reading data."
+      ],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert this change through independent protected delivery. Keep cohort and comparison actions off while disabled-profile compliance is uncertain."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "python -B -W error::ResourceWarning -m unittest discover -s tests -p test_owner.py -v"
+        ],
+        "evidence": "Disabled CLI paths do not read input. Library calls and corresponding operation schemas reject disabled requests."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "python -B -W error::ResourceWarning -m unittest discover -s tests -v"
+        ],
+        "evidence": "The enabled L1 and L2 paths remain compatible. Invalid manifests deny access. The rest of the observer suite passes."
+      },
+      {
+        "criterion": "AC-03",
+        "commands": [
+          "./project/governance-check.sh",
+          "wellman check"
+        ],
+        "evidence": "Governance and scope verified. No installed-service or package mutation."
+      }
+    ]
+  }
+}

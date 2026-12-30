@@ -254,6 +254,62 @@ class CohortEvaluationTests(unittest.TestCase):
             },
         }
 
+    def test_disabled_profiles_stop_both_operations(self):
+        demo = json.loads((PACKAGE / "owner-demo.json").read_text())
+        rows = [self._pair("C000001", evidence_mode="synthetic")]
+        for flag in ({"level": "L0"}, {"stopped": True}, {"revoked": True}):
+            manifest = self.m | flag
+            with self.subTest(flag=flag, operation="evaluate"), self.assertRaises(ValueError):
+                owner.evaluate_cohort(rows, manifest)
+            with self.subTest(flag=flag, operation="compare"), self.assertRaises(ValueError):
+                owner.compare(demo["pair"], demo["case"]["id"], manifest)
+
+        for level in ("L1", "L2"):
+            manifest = self.m | {"level": level}
+            self.assertEqual(owner.evaluate_cohort(rows, manifest)["status"], "SYNTHETIC_ONLY")
+            score = owner.compare(demo["pair"], demo["case"]["id"], manifest)
+            self.assertEqual(score["status"], "SYNTHETIC_PAIR")
+            self.assertIsNotNone(score["ODT_score"])
+
+    def test_disabled_cohort_cli_never_reads_data(self):
+        from contextlib import redirect_stdout
+        from io import StringIO
+        from unittest.mock import patch
+
+        from twin_owner import __main__ as cli
+
+        with tempfile.TemporaryDirectory() as work:
+            profile = Path(work) / "manifest.json"
+            data = Path(work) / "cohort.json"
+            data.write_text("[]")
+            for flag, reason in (
+                ({"level": "L0"}, "DISABLED"),
+                ({"stopped": True}, "DISABLED"),
+                ({"revoked": True}, "DISABLED"),
+                ({"stopped": 1}, "INVALID_INPUT"),
+            ):
+                with self.subTest(flag=flag):
+                    profile.write_text(json.dumps(self.m | flag))
+                    output = StringIO()
+                    with (
+                        patch.object(cli, "readsnapshot", wraps=cli.readsnapshot) as read,
+                        redirect_stdout(output),
+                    ):
+                        code = cli.main([
+                            "evaluate-cohort", "--manifest", str(profile), "--cohort", str(data)
+                        ])
+                    read.assert_called_once_with(profile)
+                    self.assertEqual(code, 2)
+                    result = json.loads(output.getvalue())
+                    self.assertEqual(result["status"], "HOLD")
+                    self.assertEqual(result["reason"], reason)
+                    self.assertEqual(result["production_gate"], "HOLD")
+                    for key in ("execution_allowed", "grants_execution_authority",
+                                "acceptance_granted", "automatic_promotion"):
+                        self.assertIs(result[key], False)
+                    for key in ("cohort_digest", "metrics", "evaluation_digest"):
+                        self.assertNotIn(key, result)
+
     def test_empty_cohort_returns_unknown_and_all_none_metrics(self):
         res = owner.evaluate_cohort([], self.m)
         self.assertEqual(res["schema"], owner.COHORT_SCHEMA)
@@ -565,6 +621,15 @@ class DockUriInputSchemaClosureTests(unittest.TestCase):
             with self.subTest(op=op["id"]):
                 self._assert_closed(op["inputSchema"], f"{op['id']}.inputSchema")
 
+    def test_comparison_and_cohort_schemas_exclude_disabled_profiles(self):
+        for op in ("compare_synthetic_pair", "evaluate_cohort"):
+            schema = self.ops_by_id[op]["inputSchema"]["properties"]["m"]
+            for flag in ({"level": "L0"}, {"revoked": True}, {"stopped": True}):
+                with self.subTest(op=op, flag=flag), self.assertRaises(AssertionError):
+                    self._validate(self.owner_manifest | flag, schema)
+            for level in ("L1", "L2"):
+                self._validate(self.owner_manifest | {"level": level}, schema)
+
     def test_demo_and_cohort_payloads_match_input_schemas(self):
         self._validate(
             {"c": self.demo["case"]},
@@ -623,6 +688,5 @@ class DockUriInputSchemaClosureTests(unittest.TestCase):
             ("evaluate_cohort.m", self.ops_by_id["evaluate_cohort"]["inputSchema"]["properties"]["m"]),
         ]
         for label, schema in cases:
-            with self.subTest(target=label):
-                with self.assertRaises(AssertionError):
-                    self._validate({}, schema, label)
+            with self.subTest(target=label), self.assertRaises(AssertionError):
+                self._validate({}, schema, label)

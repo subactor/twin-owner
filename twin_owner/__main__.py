@@ -251,10 +251,9 @@ def pause_reason(path):
         return None
     try:
         m = strict_load(readsnapshot(path))
-        owner.check_manifest(m)
+        return "DISABLED" if owner.profile_disabled(m) else None
     except (ValueError, TypeError, OSError, RecursionError):
         return "INVALID_MANIFEST"
-    return "DISABLED" if m["revoked"] or m["stopped"] or m["level"] == "L0" else None
 
 
 def example(path, name):
@@ -272,10 +271,7 @@ def example(path, name):
 def advice(args):
     try:
         manifest = example(args.manifest, "owner.wellmanifest.yaml")
-        owner.check_manifest(manifest)
-        disabled = (
-            manifest["stopped"] or manifest["revoked"] or manifest["level"] == "L0"
-        )
+        disabled = owner.profile_disabled(manifest)
         request = None if disabled else example(args.scenario, "owner-demo.json")
         result = owner.advise(manifest, request, classify)
         result["manifest_digest"] = hashbytes(canon(manifest).encode())
@@ -298,12 +294,32 @@ def advice(args):
         return 2
 
 
+def cohort_hold(reason):
+    print(
+        canon(
+            {
+                "schema": owner.COHORT_SCHEMA,
+                "authority": owner.COHORT_AUTHORITY,
+                "status": "HOLD",
+                "reason": reason,
+                "production_gate": "HOLD",
+                "execution_allowed": False,
+                "grants_execution_authority": False,
+                "acceptance_granted": False,
+                "automatic_promotion": False,
+            }
+        )
+    )
+    return 2
+
+
 def evaluate_cohort_cli(args):
     try:
+        manifest = example(args.manifest, "owner.wellmanifest.yaml")
+        if owner.profile_disabled(manifest):
+            return cohort_hold("DISABLED")
         if args.cohort is None:
             raise ValueError("cohort file required")
-        manifest = example(args.manifest, "owner.wellmanifest.yaml")
-        owner.check_manifest(manifest)
         raw = readsnapshot(args.cohort)
         if raw is None:
             raise ValueError("cohort file missing")
@@ -314,22 +330,7 @@ def evaluate_cohort_cli(args):
         print(canon(result))
         return 0
     except (ValueError, TypeError, AttributeError, OSError, RecursionError):
-        print(
-            canon(
-                {
-                    "schema": owner.COHORT_SCHEMA,
-                    "authority": owner.COHORT_AUTHORITY,
-                    "status": "HOLD",
-                    "reason": "INVALID_INPUT",
-                    "production_gate": "HOLD",
-                    "execution_allowed": False,
-                    "grants_execution_authority": False,
-                    "acceptance_granted": False,
-                    "automatic_promotion": False,
-                }
-            )
-        )
-        return 2
+        return cohort_hold("INVALID_INPUT")
 
 
 def observe(db, args):
