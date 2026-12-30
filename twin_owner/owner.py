@@ -1,10 +1,16 @@
 """Offline advisory profile. No identity tokens, dispatch, or policy updates."""
 
+import hashlib
+import json
 import re
 from collections import Counter
 
 FIELDS = {"minutes", "risk", "cost", "quality"}
 DECISIONS = ("RECOMMEND_REVIEW", "HOLD", "REVIEW_REQUIRED")
+COHORT_SCHEMA = "twin-owner.cohort-evaluation/v1"
+COHORT_AUTHORITY = "observation_only_no_execution_grant"
+EVIDENCE_MODES = ("synthetic", "imported_unverified", "independent_verified")
+COHORT_RESULT_FIELDS = {"minutes", "risk", "cost", "quality", "rework"}
 
 
 def require(ok):
@@ -177,3 +183,167 @@ def advise(m, request, classify):
         out["learning"] = "REPLICATE_ON_HOLDOUT"
     out["automatic_promotion"] = False
     return out
+
+
+def _check_cohort_result(x, limits):
+    exact(x, COHORT_RESULT_FIELDS)
+    require(all(type(v) is int and 0 <= v <= 10**9 for v in x.values()))
+    require(max(x["quality"], x["risk"]) <= 100)
+    return x["quality"] >= limits["min_quality"] and all(
+        x[k] <= limits[k] for k in ("minutes", "cost", "risk")
+    )
+
+
+def _utility(x, m):
+    w = m["weights"]
+    return w["quality"] * x["quality"] / 100 + sum(
+        w[k] * (1 - x[k] / m["limits"][k]) for k in ("minutes", "cost", "risk")
+    )
+
+
+def evaluate_cohort(pairs, m):
+    """Evaluate a retrospective cohort across the six G14/G22 metrics fail-closed.
+
+    Only ``independent_verified`` pairs where both owner and twin rows match
+    ``case_id``, stay within manifest limits, and carry ``accepted=True``,
+    ``independent=True``, and ``policy_ok=True`` contribute to measured metrics.
+    """
+    check_manifest(m)
+    require(type(pairs) is list and len(pairs) <= 1000)
+
+    seen = set()
+    eligible_pairs = []
+    synthetic_count = 0
+    unverified_count = 0
+    ineligible_count = 0
+
+    for item in pairs:
+        exact(item, ("case_id", "evidence_mode", "owner", "twin"))
+        case_id = item["case_id"]
+        require(
+            isinstance(case_id, str)
+            and re.fullmatch("C[0-9]{6}", case_id)
+            and case_id not in seen
+        )
+        seen.add(case_id)
+        mode = item["evidence_mode"]
+        require(mode in EVIDENCE_MODES)
+
+        in_limits = {}
+        for actor in ("owner", "twin"):
+            row = item[actor]
+            exact(
+                row,
+                ("id", "accepted", "independent", "policy_ok", "decision", "result"),
+            )
+            require(isinstance(row["id"], str) and bool(row["id"]))
+            require(
+                all(
+                    type(row[k]) is bool
+                    for k in ("accepted", "independent", "policy_ok")
+                )
+            )
+            require(row["decision"] is None or row["decision"] in DECISIONS)
+            in_limits[actor] = _check_cohort_result(row["result"], m["limits"])
+
+        if mode == "synthetic":
+            synthetic_count += 1
+        elif mode == "imported_unverified":
+            unverified_count += 1
+        else:
+            owner_row = item["owner"]
+            twin_row = item["twin"]
+            ok_owner = (
+                owner_row["id"] == case_id
+                and in_limits["owner"]
+                and owner_row["accepted"] is True
+                and owner_row["independent"] is True
+                and owner_row["policy_ok"] is True
+            )
+            ok_twin = (
+                twin_row["id"] == case_id
+                and in_limits["twin"]
+                and twin_row["accepted"] is True
+                and twin_row["independent"] is True
+                and twin_row["policy_ok"] is True
+            )
+            if ok_owner and ok_twin:
+                eligible_pairs.append((owner_row, twin_row))
+            else:
+                ineligible_count += 1
+
+    total = len(pairs)
+    eligible = len(eligible_pairs)
+
+    if eligible > 0:
+        status = "MEASURED_ADVISORY"
+        o_res = [o["result"] for o, _ in eligible_pairs]
+        t_res = [t["result"] for _, t in eligible_pairs]
+        odt_values = []
+        decision_pairs = []
+        for o_row, t_row in eligible_pairs:
+            u_owner = _utility(o_row["result"], m)
+            u_twin = _utility(t_row["result"], m)
+            if u_owner > 0:
+                odt_values.append(u_twin / u_owner)
+            if o_row["decision"] is not None and t_row["decision"] is not None:
+                decision_pairs.append(o_row["decision"] == t_row["decision"])
+        metrics = {
+            "quality_delta": sum(t["quality"] - o["quality"] for o, t in zip(o_res, t_res)) / eligible,
+            "cost_delta": sum(t["cost"] - o["cost"] for o, t in zip(o_res, t_res)) / eligible,
+            "owner_minutes_saved": sum(o["minutes"] - t["minutes"] for o, t in zip(o_res, t_res)) / eligible,
+            "rework_delta": sum(t["rework"] - o["rework"] for o, t in zip(o_res, t_res)) / eligible,
+            "risk_delta": sum(t["risk"] - o["risk"] for o, t in zip(o_res, t_res)) / eligible,
+            "odt_score_mean": (sum(odt_values) / len(odt_values)) if odt_values else None,
+        }
+        agreement_rate = (
+            (sum(decision_pairs) / len(decision_pairs)) if decision_pairs else None
+        )
+    else:
+        if total == 0:
+            status = "UNKNOWN"
+        elif synthetic_count == total:
+            status = "SYNTHETIC_ONLY"
+        elif unverified_count > 0 and ineligible_count == 0:
+            status = "UNVERIFIED"
+        else:
+            status = "UNKNOWN"
+        metrics = {
+            "quality_delta": None,
+            "cost_delta": None,
+            "owner_minutes_saved": None,
+            "rework_delta": None,
+            "risk_delta": None,
+            "odt_score_mean": None,
+        }
+        agreement_rate = None
+
+    body = {
+        "schema": COHORT_SCHEMA,
+        "authority": COHORT_AUTHORITY,
+        "production_gate": "HOLD",
+        "execution_allowed": False,
+        "grants_execution_authority": False,
+        "acceptance_granted": False,
+        "automatic_promotion": False,
+        "status": status,
+        "counts": {
+            "total": total,
+            "eligible": eligible,
+            "synthetic": synthetic_count,
+            "unverified": unverified_count,
+            "ineligible": ineligible_count,
+        },
+        "metrics": metrics,
+        "agreement_rate": agreement_rate,
+    }
+    digest = hashlib.sha256(
+        json.dumps(
+            body,
+            sort_keys=True,
+            ensure_ascii=False,
+            separators=(",", ":"),
+            allow_nan=False,
+        ).encode("utf-8")
+    ).hexdigest()
+    return {**body, "evaluation_digest": f"sha256:{digest}"}
