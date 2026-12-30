@@ -1,0 +1,116 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-011",
+  "summary": "Verify Twin Owner operations and advice with CoTutorial",
+  "workstream": "integration",
+  "classification": {
+    "kind": "FEATURE",
+    "priority": "P0",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-011/**",
+    "lab/cotutorial/owner-ops.json",
+    "lab/cotutorial/check_owner.py",
+    "tests/test_lab.py",
+    "docs/README.md",
+    "docs/information/owner-cotutorial.md",
+    "docs/analysis/owner-qualification.md"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "de6396f0e1f150ca0fe1c8045b612a66decb9f63",
+    "targetBranch": "main",
+    "outcome": "Deliver a repeatable CoTutorial exercise of local operations and advisory decisions, tests, a release summary and operator instructions for subactor/twin-owner#12.",
+    "nonGoals": [
+      "Changing the running service, reading private inputs or connecting to a queue or model",
+      "Granting permission, automating human review, modifying independent results or releasing a package",
+      "Editing the runtime, the protected registry or another repository"
+    ],
+    "complexity": "M",
+    "estimatedMinutes": 75,
+    "budgets": {
+      "maxImplementationFiles": 6,
+      "maxAffectedComponents": 3,
+      "maxPublicInterfaceChanges": 1,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Use the installed CoTutorial CLI for a local graph of bounded checks. Run the existing CLI with disposable SQLite state and shipped synthetic fixtures. Separate test completion, recommendations and approval. Publish only source, tests and sanitized documentation.",
+      "components": [
+        {
+          "name": "CoTutorial procedure",
+          "paths": [
+            "lab/cotutorial/owner-ops.json",
+            "lab/cotutorial/check_owner.py"
+          ]
+        },
+        {
+          "name": "Regression tests",
+          "paths": [
+            "tests/test_lab.py"
+          ]
+        },
+        {
+          "name": "Owner documentation",
+          "paths": [
+            "docs/README.md",
+            "docs/information/owner-cotutorial.md",
+            "docs/analysis/owner-qualification.md"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [
+        "One optional repository-local CoTutorial procedure."
+      ],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Stop using the optional tutorial. Revert the reviewed lab files and documentation together through protected delivery if needed. No service state or package is replaced."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "python -B -W error::ResourceWarning -m unittest discover -s tests -v"
+        ],
+        "evidence": "Repeatable tests cover disposable state, duplicate suppression, HOLD recovery, SQLite backup, restore and heartbeat age."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "python -B -m unittest discover -s tests -p test_lab.py -v"
+        ],
+        "evidence": "Advisory fixtures and missing evidence keep dispatch and promotion disabled."
+      },
+      {
+        "criterion": "AC-03",
+        "commands": [
+          "cotutorial run lab/cotutorial/owner-ops.json --executor standard --allow-shell-probes --command-timeout 180 --receipt-out .subactor/cache/owner-receipt.json",
+          "cotutorial receipt verify .subactor/cache/owner-receipt.json"
+        ],
+        "evidence": "Installed CLI runs the probes. Evidence verifies and a negative control blocks dependent work. No human acknowledgement."
+      },
+      {
+        "criterion": "AC-04",
+        "commands": [
+          "./project/governance-check.sh",
+          "wellman check"
+        ],
+        "evidence": "The repository and bounded docs match the owned paths and release evidence. Report scanner warnings separately."
+      }
+    ]
+  }
+}
