@@ -58,6 +58,12 @@ def check_manifest(m):
     require(sum(m["weights"].values()) == 100)
 
 
+def profile_disabled(m):
+    """Validate the profile before allowing any operation to consume its inputs."""
+    check_manifest(m)
+    return m["revoked"] or m["stopped"] or m["level"] == "L0"
+
+
 def within(x, limits):
     exact(x, FIELDS)
     require(all(type(v) is int and 0 <= v <= 10**9 for v in x.values()))
@@ -68,6 +74,7 @@ def within(x, limits):
 
 
 def compare(pair, case_id, m):
+    require(not profile_disabled(m))
     if pair is None:
         return {"status": "NOT_RUN", "ODT_score": None}
     exact(pair, ("owner", "twin"))
@@ -111,7 +118,6 @@ def predict(history, case):
 
 
 def advise(m, request, classify):
-    check_manifest(m)
     out = {
         "source": "SYNTHETIC",
         "authority": "NONE",
@@ -123,7 +129,7 @@ def advise(m, request, classify):
         "advice": "HOLD",
         "comparison": {"status": "NOT_RUN", "ODT_score": None},
     }
-    if m["revoked"] or m["stopped"] or m["level"] == "L0":
+    if profile_disabled(m):
         return out | {"reason": "DISABLED"}
     exact(
         request,
@@ -208,7 +214,7 @@ def evaluate_cohort(pairs, m):
     ``case_id``, stay within manifest limits, and carry ``accepted=True``,
     ``independent=True``, and ``policy_ok=True`` contribute to measured metrics.
     """
-    check_manifest(m)
+    require(not profile_disabled(m))
     require(type(pairs) is list and len(pairs) <= 1000)
 
     seen = set()
