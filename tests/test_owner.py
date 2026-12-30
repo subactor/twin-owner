@@ -360,3 +360,96 @@ class CohortEvaluationTests(unittest.TestCase):
         bad_manifest["authority"] = "GRANTED"
         with self.assertRaises(ValueError):
             owner.evaluate_cohort([], bad_manifest)
+
+    def _run_cli(self, *args):
+        return subprocess.run(
+            [sys.executable, "-B", "-m", "twin_owner", *args],
+            check=False,
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+
+    def test_cli_evaluate_cohort_empty_and_measured_advisory(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manifest_path = root / "manifest.json"
+            manifest_path.write_text(json.dumps(self.m), encoding="utf-8")
+
+            empty_path = root / "empty.json"
+            empty_path.write_text("[]", encoding="utf-8")
+            res_empty = self._run_cli(
+                "evaluate-cohort",
+                "--cohort",
+                str(empty_path),
+                "--manifest",
+                str(manifest_path),
+                "--state-dir",
+                str(root / "state"),
+            )
+            self.assertEqual(res_empty.returncode, 0, res_empty.stderr)
+            empty_out = json.loads(res_empty.stdout)
+            self.assertEqual(empty_out["status"], "UNKNOWN")
+            self.assertTrue(all(v is None for v in empty_out["metrics"].values()))
+            self.assertIn("manifest_digest", empty_out)
+            self.assertIn("cohort_digest", empty_out)
+            self.assertFalse((root / "state").exists())
+
+            cohort_path = root / "cohort.json"
+            cohort_path.write_text(
+                json.dumps([self._pair("C000001")]), encoding="utf-8"
+            )
+            res_ok = self._run_cli(
+                "evaluate-cohort",
+                "--cohort",
+                str(cohort_path),
+                "--manifest",
+                str(manifest_path),
+            )
+            self.assertEqual(res_ok.returncode, 0, res_ok.stderr)
+            out = json.loads(res_ok.stdout)
+            self.assertEqual(out["status"], "MEASURED_ADVISORY")
+            self.assertEqual(out["production_gate"], "HOLD")
+            self.assertIs(out["grants_execution_authority"], False)
+            self.assertIs(out["execution_allowed"], False)
+            self.assertAlmostEqual(out["metrics"]["quality_delta"], 5.0)
+            self.assertAlmostEqual(out["metrics"]["owner_minutes_saved"], 15.0)
+            self.assertIn("manifest_digest", out)
+            self.assertIn("cohort_digest", out)
+
+    def test_cli_evaluate_cohort_missing_or_invalid_fails_closed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            missing_path = root / "does-not-exist.json"
+            dup_path = root / "dup.json"
+            dup_path.write_text('{"a":1,"a":2}', encoding="utf-8")
+            auth_path = root / "auth.json"
+            bad = self._pair("C000001")
+            bad["grants_execution_authority"] = True
+            auth_path.write_text(json.dumps([bad]), encoding="utf-8")
+
+            cases = [
+                ("evaluate-cohort",),
+                ("evaluate-cohort", "--cohort", str(missing_path)),
+                ("evaluate-cohort", "--cohort", str(dup_path)),
+                ("evaluate-cohort", "--cohort", str(auth_path)),
+            ]
+            for args in cases:
+                with self.subTest(args=args):
+                    res = self._run_cli(*args)
+                    self.assertEqual(res.returncode, 2)
+                    out = json.loads(res.stdout)
+                    self.assertEqual(out["status"], "HOLD")
+                    self.assertEqual(out["reason"], "INVALID_INPUT")
+                    self.assertIs(out["execution_allowed"], False)
+                    self.assertIs(out["acceptance_granted"], False)
+                    self.assertNotIn("Traceback", res.stdout + res.stderr)
+                    self.assertNotIn(str(root), res.stdout + res.stderr)
+
+    def test_cli_cohort_flag_rejected_on_other_commands(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cohort_path = Path(tmp) / "cohort.json"
+            cohort_path.write_text("[]", encoding="utf-8")
+            res = self._run_cli("advise", "--cohort", str(cohort_path))
+            self.assertNotEqual(res.returncode, 0)
+            self.assertIn("--cohort requires evaluate-cohort", res.stderr)

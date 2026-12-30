@@ -1,0 +1,76 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-008",
+  "summary": "Add fail-closed evaluate-cohort CLI subcommand for G14/G22",
+  "workstream": "integration",
+  "classification": {
+    "kind": "FEATURE",
+    "priority": "P2",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-008/**",
+    "twin_owner/__main__.py",
+    "tests/test_owner.py"
+  ],
+  "forbiddenPaths": ["project/ticket-*/user-*.md"],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "7bff196f4e7004278cc1aa6be7c7aff5aacdbd6e",
+    "targetBranch": "main",
+    "outcome": "Expose fail-closed evaluate-cohort CLI subcommand (--cohort) in twin_owner/__main__.py calling owner.evaluate_cohort with pure-stdlib CLI regression tests.",
+    "nonGoals": [
+      "Modifying run, once, status, backup, restore, advise, operations/dockuri.json, VERSION, pyproject.toml, or dist archives",
+      "Publishing to PyPI or granting execution, merge, or production authority"
+    ],
+    "complexity": "S",
+    "estimatedMinutes": 15,
+    "budgets": {
+      "maxImplementationFiles": 2,
+      "maxAffectedComponents": 2,
+      "maxPublicInterfaceChanges": 1,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Add evaluate_cohort_cli helper and --cohort option to twin_owner/__main__.py mirroring advice() fail-closed JSON handling and add stdlib CLI tests in tests/test_owner.py.",
+      "components": [
+        {
+          "name": "CLI entrypoint",
+          "paths": ["twin_owner/__main__.py"]
+        },
+        {
+          "name": "Owner CLI regression tests",
+          "paths": ["tests/test_owner.py"]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [
+        "Add evaluate-cohort subcommand and --cohort option to twin-owner CLI."
+      ],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the pull request commit to remove evaluate-cohort and --cohort."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": ["python3 -B -W error::ResourceWarning -m unittest discover -s tests -v"],
+        "evidence": "All existing and new evaluate-cohort CLI tests pass using stdlib only."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": ["./project/governance-check.sh"],
+        "evidence": "Governance and wellman checks pass with 0 errors."
+      }
+    ]
+  }
+}
