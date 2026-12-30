@@ -17,8 +17,11 @@ from . import __version__, maintenance, owner
 
 MAX_BYTES = 1_048_576
 MAX_CASES = 1000
-SCHEMA = """CREATE TABLE IF NOT EXISTS events(seq INTEGER PRIMARY KEY AUTOINCREMENT,digest TEXT UNIQUE NOT NULL,revision TEXT,status TEXT NOT NULL,reason TEXT NOT NULL,result TEXT NOT NULL,at INTEGER NOT NULL);
-CREATE TABLE IF NOT EXISTS checkpoint(id INTEGER PRIMARY KEY CHECK(id=1),revision TEXT NOT NULL,digest TEXT NOT NULL);"""
+_CREATE_TABLES = (
+    "CREATE TABLE IF NOT EXISTS events(seq INTEGER PRIMARY KEY AUTOINCREMENT,digest TEXT UNIQUE NOT NULL,revision TEXT,status TEXT NOT NULL,reason TEXT NOT NULL,result TEXT NOT NULL,at INTEGER NOT NULL);",
+    "CREATE TABLE IF NOT EXISTS checkpoint(id INTEGER PRIMARY KEY CHECK(id=1),revision TEXT NOT NULL,digest TEXT NOT NULL);",
+)
+SCHEMA = "\n".join(_CREATE_TABLES)
 
 
 def strict_pairs(pairs):
@@ -48,19 +51,31 @@ def hashbytes(b):
     return hashlib.sha256(b).hexdigest()
 
 
+def _supported_schema_version(db):
+    version = db.execute("PRAGMA user_version").fetchone()[0]
+    if version not in (0, maintenance.SCHEMA_VERSION):
+        raise ValueError("unsupported schema version")
+    return version
+
+
 def connect(path):
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     db = sqlite3.connect(path, timeout=10, isolation_level=None)
     try:
-        version = db.execute("PRAGMA user_version").fetchone()[0]
-        if version not in (0, maintenance.SCHEMA_VERSION):
-            raise ValueError("unsupported schema version")
+        version = _supported_schema_version(db)
         if db.execute("PRAGMA journal_mode=WAL").fetchone()[0] != "wal":
             raise ValueError("SQLite WAL mode unavailable")
         db.execute("PRAGMA synchronous=FULL")
-        db.executescript(SCHEMA)
+        if version == 0:
+            # A different initializer may have completed while we acquired the lock.
+            db.execute("BEGIN IMMEDIATE")
+            version = _supported_schema_version(db)
+        # executescript would commit an open transaction before running the DDL.
+        for statement in _CREATE_TABLES:
+            db.execute(statement)
         if version == 0:
             db.execute(f"PRAGMA user_version={maintenance.SCHEMA_VERSION}")
+        db.commit()
         return db
     except BaseException:
         db.close()

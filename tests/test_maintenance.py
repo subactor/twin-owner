@@ -4,6 +4,7 @@ import sqlite3
 import tempfile
 import unittest
 from contextlib import closing
+from unittest.mock import patch
 
 from twin_owner import __main__ as o
 
@@ -50,6 +51,104 @@ class Maintenance(unittest.TestCase):
 
     def test_schema(self):
         self.assertEqual(self.db.execute("PRAGMA user_version").fetchone()[0], 1)
+
+    def test_failed_initialization_keeps_tables_and_version_together(self):
+        connect = sqlite3.connect
+        for failure in ("checkpoint", "version"):
+            with self.subTest(failure=failure):
+                path = self.root / (failure + ".sqlite")
+
+                def authorize(
+                    action, first, second, _database, _trigger, failure=failure
+                ):
+                    if (
+                        failure == "checkpoint"
+                        and action == sqlite3.SQLITE_CREATE_TABLE
+                        and first == "checkpoint"
+                    ):
+                        return sqlite3.SQLITE_DENY
+                    if (
+                        failure == "version"
+                        and action == sqlite3.SQLITE_PRAGMA
+                        and first == "user_version"
+                        and second is not None
+                    ):
+                        return sqlite3.SQLITE_DENY
+                    return sqlite3.SQLITE_OK
+
+                def interrupted(*args, **kwargs):
+                    conn = connect(*args, **kwargs)
+                    conn.set_authorizer(authorize)
+                    return conn
+
+                with (
+                    patch.object(sqlite3, "connect", interrupted),
+                    self.assertRaises(sqlite3.DatabaseError),
+                    closing(o.connect(path)),
+                ):
+                    self.fail("the injected initialization error was ignored")
+                with closing(connect(path)) as db:
+                    self.assertEqual(db.execute("PRAGMA user_version").fetchone(), (0,))
+                    self.assertEqual(
+                        db.execute(
+                            "SELECT name FROM sqlite_master WHERE type='table'"
+                        ).fetchall(),
+                        [],
+                    )
+                    self.assertEqual(
+                        db.execute("PRAGMA integrity_check").fetchone(), ("ok",)
+                    )
+                with closing(o.connect(path)) as db:
+                    self.assertEqual(o.status(db)["event_count"], 0)
+                    self.assertEqual(db.execute("PRAGMA user_version").fetchone(), (1,))
+                    self.assertEqual(db.execute("PRAGMA synchronous").fetchone(), (2,))
+                    self.assertEqual(
+                        db.execute("PRAGMA journal_mode").fetchone(), ("wal",)
+                    )
+                    self.assertFalse(db.in_transaction)
+
+    def test_unversioned_database_keeps_rows_and_checkpoint(self):
+        raw = b'{"revision":"r1","previous_digest":null,"cases":[]}'
+        path = self.root / "unversioned.sqlite"
+        with closing(sqlite3.connect(path, isolation_level=None)) as legacy:
+            legacy.executescript(o.SCHEMA)
+            o.cycle(legacy, raw)
+            previous = o.checkpoint(legacy)
+        with closing(o.connect(path)) as db:
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone(), (1,))
+            self.assertEqual(o.checkpoint(db), previous)
+            self.assertEqual(o.cycle(db, raw)["reason"], "UNCHANGED")
+            self.assertEqual(o.status(db)["event_count"], 1)
+
+    def test_version_change_during_startup_cannot_be_overwritten(self):
+        path = self.root / "concurrent.sqlite"
+        connect = sqlite3.connect
+
+        class ConcurrentUpgrade(sqlite3.Connection):
+            def execute(self, sql, *args):
+                result = super().execute(sql, *args)
+                if sql == "PRAGMA synchronous=FULL":
+                    with closing(connect(path)) as peer:
+                        peer.execute("PRAGMA user_version=99")
+                return result
+
+        def racing(*args, **kwargs):
+            return connect(*args, **kwargs, factory=ConcurrentUpgrade)
+
+        with (
+            patch.object(sqlite3, "connect", racing),
+            self.assertRaises(ValueError),
+            closing(o.connect(path)),
+        ):
+            self.fail("a concurrent upgrade was ignored")
+        with closing(connect(path)) as db:
+            self.assertEqual(db.execute("PRAGMA user_version").fetchone(), (99,))
+            self.assertEqual(
+                db.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table'"
+                ).fetchall(),
+                [],
+            )
 
     def test_unknown_schema(self):
         f = self.root / "future.sqlite"
