@@ -1,0 +1,80 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-014",
+  "summary": "Wait for matching heartbeat and verified replay in G23",
+  "workstream": "application",
+  "classification": {
+    "kind": "BUG",
+    "priority": "P1",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-014/**",
+    "tests/test_resilience_g23.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "a3304938700bc32ca2d3b7b8d85bd06c22638b74",
+    "targetBranch": "main",
+    "outcome": "Resolve subactor/twin-owner#24 by requiring the G23 test to observe the matching checkpoint and heartbeat and show that the restarted process replays the prior input.",
+    "nonGoals": [
+      "No runtime change, timeout increase, CI change, package upload or live service control.",
+      "Do not equate this test race with the separate delayed first observer result in #23."
+    ],
+    "complexity": "S",
+    "estimatedMinutes": 28,
+    "budgets": {
+      "maxImplementationFiles": 1,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Use the existing test deadline for durable status and a matching heartbeat. Check restart replay from the isolated new process before submitting another snapshot. Cover delayed and missing evidence with deterministic tests.",
+      "components": [
+        {
+          "name": "G23 isolated resilience test",
+          "paths": [
+            "tests/test_resilience_g23.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the test-only change through protected review. There is no runtime state to migrate."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "python -B -W error::ResourceWarning -m unittest discover -s tests -p test_resilience_g23.py -v"
+        ],
+        "evidence": "Delayed evidence cannot pass early. Missing evidence, an old checkpoint and early process exit fail within the existing deadline. The live test proves restart replay, deduplication, SIGTERM and restore in a temporary directory."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "python -B -W error::ResourceWarning -m unittest discover -s tests -v",
+          "python -B -m pytest -q tests/",
+          "./project/governance-check.sh",
+          "wellman check"
+        ],
+        "evidence": "All tests and governance succeed. Record scanner warnings and original failures separately from independent delivery approval."
+      }
+    ]
+  }
+}
