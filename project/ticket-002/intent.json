@@ -1,0 +1,80 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-002",
+  "summary": "Add read-only DockURI catalog manifest for Twin Owner operations",
+  "workstream": "integration",
+  "classification": {
+    "kind": "FEATURE",
+    "priority": "P1",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-002/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "operations/dockuri.json"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "de33ccaf84c56e6af66b69c6b9827ea8dfef4dcf",
+    "targetBranch": "main",
+    "outcome": "Publish read-only operations/dockuri.json registering classify, predict, and compare with closed Draft 2020-12 schemas and zero execution authority.",
+    "nonGoals": [
+      "Do not modify twin_owner/**, tests/**, or the running v0.5 service.",
+      "Do not grant execution authority or mutate owner/ticket state."
+    ],
+    "complexity": "XS",
+    "estimatedMinutes": 10,
+    "budgets": {
+      "maxImplementationFiles": 1,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Register existing pure advisory functions from twin_owner/__main__.py and twin_owner/owner.py in operations/dockuri.json under wellmanifest.dockuri/manifest/v1 for CoTutorial discovery.",
+      "components": [
+        {
+          "name": "twin-owner-dockuri-catalog",
+          "paths": [
+            "operations/dockuri.json"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the merge commit."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "cotutorial repo-registry --root . --json"
+        ],
+        "evidence": "All 3 operations are declared pure with grants_execution_authority=false and strictly closed Draft 2020-12 schemas."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "python3 -B -W error::ResourceWarning -m unittest discover -s tests -v",
+          "./project/governance-check.sh"
+        ],
+        "evidence": "Smoke payloads validate against outputSchema, and full Twin Owner tests and governance checks pass."
+      }
+    ]
+  }
+}
