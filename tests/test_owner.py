@@ -453,3 +453,176 @@ class CohortEvaluationTests(unittest.TestCase):
             res = self._run_cli("advise", "--cohort", str(cohort_path))
             self.assertNotEqual(res.returncode, 0)
             self.assertIn("--cohort requires evaluate-cohort", res.stderr)
+
+
+class DockUriInputSchemaClosureTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.manifest = json.loads((ROOT / "operations" / "dockuri.json").read_text(encoding="utf-8"))
+        cls.ops_by_id = {op["id"]: op for op in cls.manifest["operations"]}
+        cls.owner_manifest = json.loads((PACKAGE / "owner.wellmanifest.yaml").read_text(encoding="utf-8"))
+        cls.demo = json.loads((PACKAGE / "owner-demo.json").read_text(encoding="utf-8"))
+
+    def _assert_no_ref(self, node, path="$"):
+        if isinstance(node, dict):
+            for key in ("$ref", "$recursiveRef", "$dynamicRef"):
+                self.assertNotIn(key, node, f"{path} must not contain {key}")
+            for key, value in node.items():
+                self._assert_no_ref(value, f"{path}.{key}")
+        elif isinstance(node, list):
+            for idx, item in enumerate(node):
+                self._assert_no_ref(item, f"{path}[{idx}]")
+
+    def _assert_closed(self, schema, path="$"):
+        node_type = schema.get("type")
+        types = [node_type] if isinstance(node_type, str) else (node_type or [])
+        if "object" in types:
+            ap = schema.get("additionalProperties")
+            self.assertTrue(
+                ap is False or (isinstance(ap, dict) and bool(ap)),
+                f"{path} must close additionalProperties",
+            )
+            for key, prop in (schema.get("properties") or {}).items():
+                self._assert_closed(prop, f"{path}.properties.{key}")
+            if isinstance(ap, dict):
+                self._assert_closed(ap, f"{path}.additionalProperties")
+        if "array" in types:
+            items = schema.get("items")
+            self.assertIsInstance(items, dict, f"{path} must declare dict items")
+            self._assert_closed(items, f"{path}.items")
+        for keyword in ("oneOf", "anyOf", "allOf"):
+            for idx, branch in enumerate(schema.get(keyword) or []):
+                self._assert_closed(branch, f"{path}.{keyword}[{idx}]")
+
+    def _validate(self, value, schema, path="$"):
+        import re
+
+        if "oneOf" in schema:
+            matches = 0
+            errors = []
+            for idx, branch in enumerate(schema["oneOf"]):
+                try:
+                    self._validate(value, branch, f"{path}.oneOf[{idx}]")
+                    matches += 1
+                except AssertionError as exc:
+                    errors.append(str(exc))
+            self.assertEqual(matches, 1, f"{path}: expected 1 oneOf match, got {matches}: {errors}")
+            return
+        if "const" in schema:
+            self.assertEqual(value, schema["const"], path)
+        if "enum" in schema:
+            self.assertIn(value, schema["enum"], path)
+        node_type = schema.get("type")
+        types = [node_type] if isinstance(node_type, str) else (node_type or [])
+        if types:
+            type_ok = any(
+                (t == "null" and value is None)
+                or (t == "boolean" and type(value) is bool)
+                or (t == "integer" and type(value) is int)
+                or (t == "number" and type(value) in (int, float))
+                or (t == "string" and isinstance(value, str))
+                or (t == "array" and isinstance(value, list))
+                or (t == "object" and isinstance(value, dict))
+                for t in types
+            )
+            self.assertTrue(type_ok, f"{path}: {value!r} not in {types}")
+        if isinstance(value, str):
+            if "minLength" in schema:
+                self.assertGreaterEqual(len(value), schema["minLength"], path)
+            if "pattern" in schema:
+                self.assertTrue(re.fullmatch(schema["pattern"], value), f"{path}: {value!r} !~ {schema['pattern']}")
+        if type(value) in (int, float):
+            if "minimum" in schema:
+                self.assertGreaterEqual(value, schema["minimum"], path)
+            if "maximum" in schema:
+                self.assertLessEqual(value, schema["maximum"], path)
+        if isinstance(value, dict):
+            props = schema.get("properties") or {}
+            ap = schema.get("additionalProperties")
+            for req in schema.get("required") or []:
+                self.assertIn(req, value, f"{path}.{req} missing")
+            if ap is False:
+                extra = sorted(set(value.keys()) - set(props.keys()))
+                self.assertEqual(extra, [], f"{path} unexpected keys: {extra}")
+            for key, item in value.items():
+                if key in props:
+                    self._validate(item, props[key], f"{path}.{key}")
+                elif isinstance(ap, dict):
+                    self._validate(item, ap, f"{path}.{key}")
+        if isinstance(value, list):
+            if "minItems" in schema:
+                self.assertGreaterEqual(len(value), schema["minItems"], path)
+            if "maxItems" in schema:
+                self.assertLessEqual(len(value), schema["maxItems"], path)
+            if "items" in schema:
+                for idx, item in enumerate(value):
+                    self._validate(item, schema["items"], f"{path}[{idx}]")
+
+    def test_zero_refs_and_recursive_input_schema_closure(self):
+        self._assert_no_ref(self.manifest)
+        self.assertEqual(len(self.manifest["operations"]), 4)
+        for op in self.manifest["operations"]:
+            with self.subTest(op=op["id"]):
+                self._assert_closed(op["inputSchema"], f"{op['id']}.inputSchema")
+
+    def test_demo_and_cohort_payloads_match_input_schemas(self):
+        self._validate(
+            {"c": self.demo["case"]},
+            self.ops_by_id["classify_case"]["inputSchema"],
+            "classify_case.input",
+        )
+        self._validate(
+            {"history": self.demo["history"], "case": self.demo["case"]},
+            self.ops_by_id["predict_history"]["inputSchema"],
+            "predict_history.input",
+        )
+        self._validate(
+            {"pair": self.demo["pair"], "case_id": self.demo["case"]["id"], "m": self.owner_manifest},
+            self.ops_by_id["compare_synthetic_pair"]["inputSchema"],
+            "compare_synthetic_pair.input[pair]",
+        )
+        self._validate(
+            {"pair": None, "case_id": self.demo["case"]["id"], "m": self.owner_manifest},
+            self.ops_by_id["compare_synthetic_pair"]["inputSchema"],
+            "compare_synthetic_pair.input[null]",
+        )
+        cohort_pair = {
+            "case_id": "C000101",
+            "evidence_mode": "synthetic",
+            "owner": {
+                "id": "C000101",
+                "accepted": True,
+                "independent": True,
+                "policy_ok": True,
+                "decision": "RECOMMEND_REVIEW",
+                "result": {"minutes": 45, "risk": 10, "cost": 50, "quality": 90, "rework": 1},
+            },
+            "twin": {
+                "id": "C000101",
+                "accepted": True,
+                "independent": True,
+                "policy_ok": True,
+                "decision": None,
+                "result": {"minutes": 30, "risk": 8, "cost": 35, "quality": 92, "rework": 0},
+            },
+        }
+        self._validate(
+            {"pairs": [cohort_pair], "m": self.owner_manifest},
+            self.ops_by_id["evaluate_cohort"]["inputSchema"],
+            "evaluate_cohort.input",
+        )
+
+    def test_empty_objects_rejected_on_every_nested_input_object(self):
+        cases = [
+            ("classify_case.c", self.ops_by_id["classify_case"]["inputSchema"]["properties"]["c"]),
+            ("predict_history.history[0]", self.ops_by_id["predict_history"]["inputSchema"]["properties"]["history"]["items"]),
+            ("predict_history.case", self.ops_by_id["predict_history"]["inputSchema"]["properties"]["case"]),
+            ("compare_synthetic_pair.pair", self.ops_by_id["compare_synthetic_pair"]["inputSchema"]["properties"]["pair"]),
+            ("compare_synthetic_pair.m", self.ops_by_id["compare_synthetic_pair"]["inputSchema"]["properties"]["m"]),
+            ("evaluate_cohort.pairs[0]", self.ops_by_id["evaluate_cohort"]["inputSchema"]["properties"]["pairs"]["items"]),
+            ("evaluate_cohort.m", self.ops_by_id["evaluate_cohort"]["inputSchema"]["properties"]["m"]),
+        ]
+        for label, schema in cases:
+            with self.subTest(target=label):
+                with self.assertRaises(AssertionError):
+                    self._validate({}, schema, label)
