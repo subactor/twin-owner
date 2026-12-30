@@ -18,7 +18,34 @@
         "additionalProperties": false,
         "required": ["c"],
         "properties": {
-          "c": {"type": "object"}
+          "c": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "criteria",
+              "scope",
+              "approval",
+              "evidence",
+              "version",
+              "duplicate",
+              "compatibility",
+              "kind"
+            ],
+            "properties": {
+              "id": {"type": "string", "minLength": 1},
+              "criteria": {"type": "string"},
+              "scope": {"type": "string"},
+              "approval": {"type": "string"},
+              "evidence": {"type": "string"},
+              "version": {"type": "string"},
+              "duplicate": {"type": "boolean"},
+              "compatibility": {"type": "string"},
+              "kind": {
+                "type": "string",
+                "enum": ["routine", "material", "unknown"]
+              }
+            }
+          }
         }
       },
       "outputSchema": {
@@ -41,9 +68,44 @@
         "properties": {
           "history": {
             "type": "array",
-            "items": {"type": "object"}
+            "maxItems": 1000,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["id", "context", "decision", "confirmed"],
+              "properties": {
+                "id": {"type": "string", "pattern": "^C[0-9]{6}$"},
+                "context": {
+                  "type": "string",
+                  "enum": ["routine", "unknown", "material"]
+                },
+                "decision": {
+                  "type": "string",
+                  "enum": ["RECOMMEND_REVIEW", "HOLD", "REVIEW_REQUIRED"]
+                },
+                "confirmed": {"type": "boolean"}
+              }
+            }
           },
-          "case": {"type": "object"}
+          "case": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "kind"],
+            "properties": {
+              "id": {"type": "string", "pattern": "^C[0-9]{6}$"},
+              "kind": {
+                "type": "string",
+                "enum": ["routine", "material", "unknown"]
+              },
+              "criteria": {"type": "string"},
+              "scope": {"type": "string"},
+              "approval": {"type": "string"},
+              "evidence": {"type": "string"},
+              "version": {"type": "string"},
+              "duplicate": {"type": "boolean"},
+              "compatibility": {"type": "string"}
+            }
+          }
         }
       },
       "outputSchema": {
@@ -76,9 +138,118 @@
         "additionalProperties": false,
         "required": ["pair", "case_id", "m"],
         "properties": {
-          "pair": {"type": ["object", "null"]},
-          "case_id": {"type": "string"},
-          "m": {"type": "object"}
+          "pair": {
+            "oneOf": [
+              {"type": "null"},
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["owner", "twin"],
+                "properties": {
+                  "owner": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["id", "accepted", "independent", "policy_ok", "result"],
+                    "properties": {
+                      "id": {"type": "string", "minLength": 1},
+                      "accepted": {"type": "boolean"},
+                      "independent": {"type": "boolean"},
+                      "policy_ok": {"type": "boolean"},
+                      "result": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": ["minutes", "risk", "cost", "quality"],
+                        "properties": {
+                          "minutes": {"type": "integer", "minimum": 0, "maximum": 1000000000},
+                          "risk": {"type": "integer", "minimum": 0, "maximum": 100},
+                          "cost": {"type": "integer", "minimum": 0, "maximum": 1000000000},
+                          "quality": {"type": "integer", "minimum": 0, "maximum": 100}
+                        }
+                      }
+                    }
+                  },
+                  "twin": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["id", "accepted", "independent", "policy_ok", "result"],
+                    "properties": {
+                      "id": {"type": "string", "minLength": 1},
+                      "accepted": {"type": "boolean"},
+                      "independent": {"type": "boolean"},
+                      "policy_ok": {"type": "boolean"},
+                      "result": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": ["minutes", "risk", "cost", "quality"],
+                        "properties": {
+                          "minutes": {"type": "integer", "minimum": 0, "maximum": 1000000000},
+                          "risk": {"type": "integer", "minimum": 0, "maximum": 100},
+                          "cost": {"type": "integer", "minimum": 0, "maximum": 1000000000},
+                          "quality": {"type": "integer", "minimum": 0, "maximum": 100}
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            ]
+          },
+          "case_id": {"type": "string", "minLength": 1},
+          "m": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "spec",
+              "identity",
+              "capability",
+              "level",
+              "revoked",
+              "stopped",
+              "authority",
+              "knowledge",
+              "goal",
+              "limits",
+              "weights"
+            ],
+            "properties": {
+              "spec": {"const": "digitaltwin-run/owner@0.6-draft"},
+              "identity": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,47}$"},
+              "capability": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,47}$"},
+              "level": {"type": "string", "enum": ["L0", "L1", "L2"]},
+              "revoked": {"type": "boolean"},
+              "stopped": {"type": "boolean"},
+              "authority": {"const": "NONE"},
+              "knowledge": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 100,
+                "items": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,47}$"}
+              },
+              "goal": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,47}$"},
+              "limits": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["minutes", "risk", "cost", "min_quality"],
+                "properties": {
+                  "minutes": {"type": "integer", "minimum": 1, "maximum": 1000000000},
+                  "risk": {"type": "integer", "minimum": 1, "maximum": 100},
+                  "cost": {"type": "integer", "minimum": 1, "maximum": 1000000000},
+                  "min_quality": {"type": "integer", "minimum": 1, "maximum": 100}
+                }
+              },
+              "weights": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["minutes", "risk", "cost", "quality"],
+                "properties": {
+                  "minutes": {"type": "integer", "minimum": 1, "maximum": 97},
+                  "risk": {"type": "integer", "minimum": 1, "maximum": 97},
+                  "cost": {"type": "integer", "minimum": 1, "maximum": 97},
+                  "quality": {"type": "integer", "minimum": 1, "maximum": 97}
+                }
+              }
+            }
+          }
         }
       },
       "outputSchema": {
@@ -116,8 +287,141 @@
         "additionalProperties": false,
         "required": ["pairs", "m"],
         "properties": {
-          "pairs": {"type": "array", "items": {"type": "object"}},
-          "m": {"type": "object"}
+          "pairs": {
+            "type": "array",
+            "maxItems": 1000,
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["case_id", "evidence_mode", "owner", "twin"],
+              "properties": {
+                "case_id": {"type": "string", "pattern": "^C[0-9]{6}$"},
+                "evidence_mode": {
+                  "type": "string",
+                  "enum": ["synthetic", "imported_unverified", "independent_verified"]
+                },
+                "owner": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["id", "accepted", "independent", "policy_ok", "decision", "result"],
+                  "properties": {
+                    "id": {"type": "string", "minLength": 1},
+                    "accepted": {"type": "boolean"},
+                    "independent": {"type": "boolean"},
+                    "policy_ok": {"type": "boolean"},
+                    "decision": {
+                      "oneOf": [
+                        {"type": "null"},
+                        {
+                          "type": "string",
+                          "enum": ["RECOMMEND_REVIEW", "HOLD", "REVIEW_REQUIRED"]
+                        }
+                      ]
+                    },
+                    "result": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": ["minutes", "risk", "cost", "quality", "rework"],
+                      "properties": {
+                        "minutes": {"type": "integer", "minimum": 0, "maximum": 1000000000},
+                        "risk": {"type": "integer", "minimum": 0, "maximum": 100},
+                        "cost": {"type": "integer", "minimum": 0, "maximum": 1000000000},
+                        "quality": {"type": "integer", "minimum": 0, "maximum": 100},
+                        "rework": {"type": "integer", "minimum": 0, "maximum": 1000000000}
+                      }
+                    }
+                  }
+                },
+                "twin": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["id", "accepted", "independent", "policy_ok", "decision", "result"],
+                  "properties": {
+                    "id": {"type": "string", "minLength": 1},
+                    "accepted": {"type": "boolean"},
+                    "independent": {"type": "boolean"},
+                    "policy_ok": {"type": "boolean"},
+                    "decision": {
+                      "oneOf": [
+                        {"type": "null"},
+                        {
+                          "type": "string",
+                          "enum": ["RECOMMEND_REVIEW", "HOLD", "REVIEW_REQUIRED"]
+                        }
+                      ]
+                    },
+                    "result": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": ["minutes", "risk", "cost", "quality", "rework"],
+                      "properties": {
+                        "minutes": {"type": "integer", "minimum": 0, "maximum": 1000000000},
+                        "risk": {"type": "integer", "minimum": 0, "maximum": 100},
+                        "cost": {"type": "integer", "minimum": 0, "maximum": 1000000000},
+                        "quality": {"type": "integer", "minimum": 0, "maximum": 100},
+                        "rework": {"type": "integer", "minimum": 0, "maximum": 1000000000}
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "m": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "spec",
+              "identity",
+              "capability",
+              "level",
+              "revoked",
+              "stopped",
+              "authority",
+              "knowledge",
+              "goal",
+              "limits",
+              "weights"
+            ],
+            "properties": {
+              "spec": {"const": "digitaltwin-run/owner@0.6-draft"},
+              "identity": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,47}$"},
+              "capability": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,47}$"},
+              "level": {"type": "string", "enum": ["L0", "L1", "L2"]},
+              "revoked": {"type": "boolean"},
+              "stopped": {"type": "boolean"},
+              "authority": {"const": "NONE"},
+              "knowledge": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 100,
+                "items": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,47}$"}
+              },
+              "goal": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,47}$"},
+              "limits": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["minutes", "risk", "cost", "min_quality"],
+                "properties": {
+                  "minutes": {"type": "integer", "minimum": 1, "maximum": 1000000000},
+                  "risk": {"type": "integer", "minimum": 1, "maximum": 100},
+                  "cost": {"type": "integer", "minimum": 1, "maximum": 1000000000},
+                  "min_quality": {"type": "integer", "minimum": 1, "maximum": 100}
+                }
+              },
+              "weights": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["minutes", "risk", "cost", "quality"],
+                "properties": {
+                  "minutes": {"type": "integer", "minimum": 1, "maximum": 97},
+                  "risk": {"type": "integer", "minimum": 1, "maximum": 97},
+                  "cost": {"type": "integer", "minimum": 1, "maximum": 97},
+                  "quality": {"type": "integer", "minimum": 1, "maximum": 97}
+                }
+              }
+            }
+          }
         }
       },
       "outputSchema": {
