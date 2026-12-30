@@ -1,0 +1,87 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-010",
+  "summary": "Close nested dockuri input schemas fail-closed for twin-owner operations",
+  "workstream": "integration",
+  "classification": {
+    "kind": "SERVICE",
+    "priority": "P1",
+    "origin": "health"
+  },
+  "allowedPaths": [
+    "project/ticket-010/**",
+    "TODO.md",
+    "project/TICKETS.md",
+    "operations/dockuri.json",
+    "tests/test_owner.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "b254fec2d1994bc13193c9cfd5f061933d396ca5",
+    "targetBranch": "main",
+    "outcome": "Close all nested inputSchema objects across all 4 operations in operations/dockuri.json fail-closed (zero $ref, recursive closure without modifying outputSchema or top-level required fields) and add DockUriInputSchemaClosureTests in tests/test_owner.py.",
+    "nonGoals": [
+      "Modifying twin_owner source files, VERSION, pyproject.toml, tests/test_dockuri_manifest.py, or dist archives",
+      "Touching sibling ticket-009 worktree or granting execution, merge, or production authority"
+    ],
+    "complexity": "S",
+    "estimatedMinutes": 20,
+    "budgets": {
+      "maxImplementationFiles": 2,
+      "maxAffectedComponents": 2,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Inline closed JSON Schema definitions for all nested input objects across classify_case, predict_history, compare_synthetic_pair, and evaluate_cohort in operations/dockuri.json matching runtime contracts in twin_owner/owner.py and twin_owner/__main__.py, and validate closure/conformance/empty-object rejection in tests/test_owner.py.",
+      "components": [
+        {
+          "name": "DockURI catalog manifest",
+          "paths": [
+            "operations/dockuri.json"
+          ]
+        },
+        {
+          "name": "Owner unit and schema closure tests",
+          "paths": [
+            "tests/test_owner.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the pull request commit to restore the previous operations/dockuri.json and tests/test_owner.py."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "PYTHONDONTWRITEBYTECODE=1 python3 -B -m unittest discover -s tests -v"
+        ],
+        "evidence": "All stdlib tests including untouched tests/test_dockuri_manifest.py and new DockUriInputSchemaClosureTests pass."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "cotutorial repo-registry --root . --json",
+          "./project/governance-check.sh"
+        ],
+        "evidence": "CoTutorial discovers 4 pure catalog operations and governance passes."
+      }
+    ]
+  }
+}
