@@ -298,6 +298,40 @@ def advice(args):
         return 2
 
 
+def evaluate_cohort_cli(args):
+    try:
+        if args.cohort is None:
+            raise ValueError("cohort file required")
+        manifest = example(args.manifest, "owner.wellmanifest.yaml")
+        owner.check_manifest(manifest)
+        raw = readsnapshot(args.cohort)
+        if raw is None:
+            raise ValueError("cohort file missing")
+        pairs = strict_load(raw)
+        result = owner.evaluate_cohort(pairs, manifest)
+        result["manifest_digest"] = hashbytes(canon(manifest).encode())
+        result["cohort_digest"] = hashbytes(raw)
+        print(canon(result))
+        return 0
+    except (ValueError, TypeError, AttributeError, OSError, RecursionError):
+        print(
+            canon(
+                {
+                    "schema": owner.COHORT_SCHEMA,
+                    "authority": owner.COHORT_AUTHORITY,
+                    "status": "HOLD",
+                    "reason": "INVALID_INPUT",
+                    "production_gate": "HOLD",
+                    "execution_allowed": False,
+                    "grants_execution_authority": False,
+                    "acceptance_granted": False,
+                    "automatic_promotion": False,
+                }
+            )
+        )
+        return 2
+
+
 def observe(db, args):
     health = maintenance.health(args.state_dir)
     pause = pause_reason(args.manifest)
@@ -389,7 +423,16 @@ def main(argv=None):
         "--version", action="version", version=f"%(prog)s {__version__}"
     )
     parser.add_argument(
-        "command", choices=("run", "once", "status", "backup", "restore", "advise")
+        "command",
+        choices=(
+            "run",
+            "once",
+            "status",
+            "backup",
+            "restore",
+            "advise",
+            "evaluate-cohort",
+        ),
     )
     parser.add_argument(
         "--state-dir",
@@ -425,6 +468,11 @@ def main(argv=None):
         "--scenario", type=pathlib.Path, help="synthetic advisory scenario for advise"
     )
     parser.add_argument(
+        "--cohort",
+        type=pathlib.Path,
+        help="JSON list of owner/twin cohort pairs for evaluate-cohort",
+    )
+    parser.add_argument(
         "--max-heartbeat-age",
         type=int,
         help="status exits 3 unless heartbeat is fresh within this many seconds",
@@ -436,8 +484,12 @@ def main(argv=None):
         parser.error(
             "--max-heartbeat-age requires status and a positive number of seconds"
         )
+    if args.cohort is not None and args.command != "evaluate-cohort":
+        parser.error("--cohort requires evaluate-cohort")
     if args.command == "advise":
         return advice(args)
+    if args.command == "evaluate-cohort":
+        return evaluate_cohort_cli(args)
     if args.command in ("backup", "restore") and args.backup_file is None:
         parser.error("--backup-file required")
     if args.command == "restore" and args.restore_target is None:
