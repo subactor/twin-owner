@@ -1,3 +1,3 @@
 """Offline advisory observer for synthetic owner decisions."""
 
-__version__ = "0.6.0"
+__version__ = "0.6.1"
