@@ -85,10 +85,11 @@ class TwinOwnerDockuriManifestTests(unittest.TestCase):
         self.assertIs(self.manifest["grants_execution_authority"], False)
 
         ops = self.manifest["operations"]
-        expected_ids = {"classify_case", "predict_history", "compare_synthetic_pair"}
-        self.assertEqual(len(ops), 3)
-        self.assertEqual({op["id"] for op in ops}, expected_ids)
-        self.assertEqual(len({op["uri"] for op in ops}), 3)
+        base_ids = {"classify_case", "predict_history", "compare_synthetic_pair"}
+        actual_ids = {op["id"] for op in ops}
+        self.assertIn(actual_ids, (base_ids, base_ids | {"evaluate_cohort"}))
+        self.assertEqual(len(ops), len(actual_ids))
+        self.assertEqual(len({op["uri"] for op in ops}), len(ops))
 
         for op in ops:
             with self.subTest(op=op["id"]):
@@ -113,8 +114,9 @@ class TwinOwnerDockuriManifestTests(unittest.TestCase):
                         self.assertIn("type", ap)
                         typed_maps += 1
 
-        # 3 closed objects: predict_history root, compare_synthetic_pair root, utility.
-        self.assertEqual(closed_objects, 3)
+        # 3 base closed objects (+3 when evaluate_cohort is registered: root, counts, metrics).
+        expected_closed = 3 + (3 if "evaluate_cohort" in self.ops_by_id else 0)
+        self.assertEqual(closed_objects, expected_closed)
         # 1 intentionally dynamic typed map: predict_history.outputSchema.properties.counts.
         self.assertEqual(typed_maps, 1)
         counts_schema = self.ops_by_id["predict_history"]["outputSchema"]["properties"]["counts"]
@@ -222,6 +224,101 @@ class TwinOwnerDockuriManifestTests(unittest.TestCase):
         self.assertEqual(set(synth["utility"].keys()), {"owner", "twin"})
         self.assertTrue(_is_real_number(synth["utility"]["owner"]))
         self.assertTrue(_is_real_number(synth["utility"]["twin"]))
+
+    def test_manifest_contains_no_json_schema_refs(self) -> None:
+        forbidden = {"$ref", "$recursiveRef", "$dynamicRef"}
+        hits: list[str] = []
+
+        def _walk(node: Any, path: str) -> None:
+            if isinstance(node, dict):
+                for key, value in node.items():
+                    if key in forbidden:
+                        hits.append(f"{path}.{key}")
+                    _walk(value, f"{path}.{key}")
+            elif isinstance(node, list):
+                for idx, item in enumerate(node):
+                    _walk(item, f"{path}[{idx}]")
+
+        _walk(self.manifest, "$")
+        self.assertEqual(hits, [])
+
+    def test_smoke_evaluate_cohort(self) -> None:
+        def _assert_non_auth(res: dict[str, Any]) -> None:
+            self.assertEqual(res["schema"], owner.COHORT_SCHEMA)
+            self.assertEqual(res["authority"], owner.COHORT_AUTHORITY)
+            self.assertEqual(res["production_gate"], "HOLD")
+            self.assertIs(res["execution_allowed"], False)
+            self.assertIs(res["grants_execution_authority"], False)
+            self.assertIs(res["acceptance_granted"], False)
+            self.assertIs(res["automatic_promotion"], False)
+            self.assertIsInstance(res["evaluation_digest"], str)
+            self.assertTrue(res["evaluation_digest"].startswith("sha256:"))
+            self.assertEqual(len(res["evaluation_digest"]), 71)
+
+        def _make_pair(case_id: str, mode: str, *, q_twin: int = 92) -> dict[str, Any]:
+            base_row = {
+                "id": case_id,
+                "accepted": True,
+                "independent": True,
+                "policy_ok": True,
+                "decision": "RECOMMEND_REVIEW",
+                "result": {"minutes": 10, "risk": 5, "cost": 10, "quality": 90, "rework": 1},
+            }
+            twin_row = {
+                **base_row,
+                "result": {"minutes": 8, "risk": 4, "cost": 9, "quality": q_twin, "rework": 0},
+            }
+            return {
+                "case_id": case_id,
+                "evidence_mode": mode,
+                "owner": base_row,
+                "twin": twin_row,
+            }
+
+        res_empty = owner.evaluate_cohort([], self.owner_manifest)
+        res_synth = owner.evaluate_cohort(
+            [_make_pair("C900001", "synthetic")], self.owner_manifest
+        )
+        res_unver = owner.evaluate_cohort(
+            [_make_pair("C900002", "imported_unverified")], self.owner_manifest
+        )
+        res_meas = owner.evaluate_cohort(
+            [
+                _make_pair("C900003", "independent_verified", q_twin=92),
+                _make_pair("C900004", "independent_verified", q_twin=94),
+            ],
+            self.owner_manifest,
+        )
+
+        self.assertEqual(res_empty["status"], "UNKNOWN")
+        self.assertEqual(res_synth["status"], "SYNTHETIC_ONLY")
+        self.assertEqual(res_unver["status"], "UNVERIFIED")
+        self.assertEqual(res_meas["status"], "MEASURED_ADVISORY")
+        self.assertEqual(res_meas["counts"]["eligible"], 2)
+        self.assertIsNotNone(res_meas["metrics"]["odt_score_mean"])
+        self.assertEqual(res_meas["agreement_rate"], 1.0)
+
+        for res in (res_empty, res_synth, res_unver, res_meas):
+            _assert_non_auth(res)
+
+        if "evaluate_cohort" in self.ops_by_id:
+            op = self.ops_by_id["evaluate_cohort"]
+            self.assertEqual(op["uri"], "proc://subactor-twin-owner/evaluate-cohort/v1")
+            self.assertEqual(op["runtimeRef"], "twin_owner/owner.py:evaluate_cohort")
+            self.assertEqual(op["inputSchema"]["required"], ["pairs", "m"])
+            out_schema = op["outputSchema"]
+            self.assertIs(out_schema["additionalProperties"], False)
+            expected_keys = set(out_schema["properties"].keys())
+            status_enum = set(out_schema["properties"]["status"]["enum"])
+            counts_keys = set(out_schema["properties"]["counts"]["properties"].keys())
+            metrics_keys = set(out_schema["properties"]["metrics"]["properties"].keys())
+            self.assertIs(out_schema["properties"]["counts"]["additionalProperties"], False)
+            self.assertIs(out_schema["properties"]["metrics"]["additionalProperties"], False)
+            for res in (res_empty, res_synth, res_unver, res_meas):
+                self.assertEqual(set(res.keys()), expected_keys)
+                self.assertIn(res["status"], status_enum)
+                self.assertEqual(set(res["counts"].keys()), counts_keys)
+                self.assertEqual(set(res["metrics"].keys()), metrics_keys)
 
 
 if __name__ == "__main__":
