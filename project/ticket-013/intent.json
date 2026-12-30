@@ -1,0 +1,82 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-013",
+  "summary": "Pin the Twin Owner documentation standard for operator guidance",
+  "workstream": "governance",
+  "classification": {
+    "kind": "BUG",
+    "priority": "P1",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-013/**",
+    ".governance/docs.json",
+    "README.md"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "e5cbfb63fa4e49427cf1bdffbc37e17077cac43b",
+    "targetBranch": "main",
+    "outcome": "Resolve the missing Twin Owner documentation pin identified by the operator guide preflight, with a precise link for agents and readers in the project README.",
+    "nonGoals": [
+      "Changing the delivery controller, workflows, required checks, grants or trust settings",
+      "Generating documents before a successful preparation check, or claiming CI deployment"
+    ],
+    "complexity": "S",
+    "estimatedMinutes": 24,
+    "budgets": {
+      "maxImplementationFiles": 2,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Use the published wellmanifest/docs revision and exact policy digest for this consumer. Keep controller trust and documentation content separate.",
+      "components": [
+        {
+          "name": "Documentation binding",
+          "paths": [
+            ".governance/docs.json",
+            "README.md"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the binding and README reference together through protected review. Stop report preparation until an independently verified replacement exists."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "git ls-remote --heads origin main",
+          "sha256sum docs/standard/policy.json"
+        ],
+        "evidence": "At the standards source verify the published revision and exact SHA-256 digest. The trusted checker must no longer report DOCS_ADOPTION for this consumer and must continue to flag the independently missing index until delivered."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "./project/governance-check.sh",
+          "wellman check",
+          "python -B -W error::ResourceWarning -m unittest discover -s tests -v"
+        ],
+        "evidence": "Tests pass. Project README resolves the pin without any runtime, workflow or permission change."
+      }
+    ]
+  }
+}
