@@ -1,0 +1,98 @@
+{
+  "schema": "cotutorial.tutorial/v1",
+  "id": "twin-owner-review",
+  "generator": "repository",
+  "title": "Twin Owner operational checks and decision review",
+  "summary": "Exercise an isolated observer and fixed advisory examples. Check optional sanitized monitor evidence. Keep production on HOLD.",
+  "steps": [
+    {
+      "id": "operations",
+      "title": "Check the local observer and its backup",
+      "actor": "machine",
+      "kind": "read",
+      "depends_on": [],
+      "requires_grant": false,
+      "description": "Check duplicate suppression, HOLD recovery, restore and stale heartbeat in disposable storage.",
+      "probe": {
+        "type": "shell",
+        "command": "wellman run --root . -- python -B -m lab.cotutorial.check_owner operations",
+        "expect": {
+          "exit": 0,
+          "stdout_contains": "\"verified\":\"operations\""
+        }
+      },
+      "actions": [],
+      "bang_links": [],
+      "bang_commands": [],
+      "status": "pending"
+    },
+    {
+      "id": "advice",
+      "title": "Compare the fixed owner cases",
+      "actor": "machine",
+      "kind": "read",
+      "depends_on": [],
+      "requires_grant": false,
+      "description": "Check synthetic recommendations, uncertainty, missing evidence, stop and revocation without dispatch.",
+      "probe": {
+        "type": "shell",
+        "command": "wellman run --root . -- python -B -m lab.cotutorial.check_owner advice",
+        "expect": {
+          "exit": 0,
+          "stdout_contains": "\"verified\":\"advice\""
+        }
+      },
+      "actions": [],
+      "bang_links": [],
+      "bang_commands": [],
+      "status": "pending"
+    },
+    {
+      "id": "cohort",
+      "title": "Verify the evidence boundary",
+      "actor": "machine",
+      "kind": "read",
+      "depends_on": [
+        "advice"
+      ],
+      "requires_grant": false,
+      "description": "Check unknown outcomes and refusal to evaluate while the owner profile is disabled.",
+      "probe": {
+        "type": "shell",
+        "command": "wellman run --root . -- python -B -m lab.cotutorial.check_owner cohort",
+        "expect": {
+          "exit": 0,
+          "stdout_contains": "\"verified\":\"cohort\""
+        }
+      },
+      "actions": [],
+      "bang_links": [],
+      "bang_commands": [],
+      "status": "pending"
+    },
+    {
+      "id": "review",
+      "title": "Identify the next safe manual action",
+      "actor": "machine",
+      "kind": "read",
+      "depends_on": [
+        "operations",
+        "cohort"
+      ],
+      "requires_grant": false,
+      "description": "Read an optional sanitized observation and report the next manual action. This check grants no authority.",
+      "probe": {
+        "type": "shell",
+        "command": "wellman run --root . -- python -B -m lab.cotutorial.check_owner review",
+        "expect": {
+          "exit": 0,
+          "stdout_contains": "\"verified\":\"review\""
+        }
+      },
+      "actions": [],
+      "bang_links": [],
+      "bang_commands": [],
+      "status": "pending"
+    }
+  ]
+}
