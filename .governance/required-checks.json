@@ -10,6 +10,10 @@
     {
       "name": "governance / enforce",
       "workflowFile": ".github/workflows/new-project-governance.yml"
+    },
+    {
+      "name": "test",
+      "workflowFile": ".github/workflows/test.yml"
     }
   ]
 }

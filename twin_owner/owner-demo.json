@@ -1,0 +1,21 @@
+{
+  "source": "SYNTHETIC",
+  "uri": "owner://demo-owner/package-review",
+  "knowledge": "package-rules-v1",
+  "goal": "reproducible-package",
+  "case": {
+    "id": "C000101", "kind": "routine", "criteria": "owner_defined",
+    "approval": "current", "scope": "confirmed", "evidence": "verified",
+    "version": "aligned", "duplicate": false, "compatibility": "exact"
+  },
+  "estimate": {"minutes": 35, "cost": 35, "risk": 6, "quality": 89},
+  "history": [
+    {"id":"C000001","context":"routine","decision":"RECOMMEND_REVIEW","confirmed":true},
+    {"id":"C000002","context":"routine","decision":"HOLD","confirmed":true},
+    {"id":"C000003","context":"routine","decision":"RECOMMEND_REVIEW","confirmed":true}
+  ],
+  "pair": {
+    "owner": {"id":"C000101","accepted":true,"independent":true,"policy_ok":true,"result":{"minutes":45,"cost":50,"risk":10,"quality":90}},
+    "twin": {"id":"C000101","accepted":true,"independent":true,"policy_ok":true,"result":{"minutes":30,"cost":35,"risk":8,"quality":92}}
+  }
+}

@@ -1,0 +1,52 @@
+[build-system]
+requires = ["hatchling>=1.26,<2"]
+build-backend = "hatchling.build"
+
+[project]
+name = "twin-owner"
+version = "0.6.0"
+description = "Inspect offline snapshots, resume a local SQLite observer and compare synthetic owner decisions."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = []
+keywords = ["offline", "sqlite", "decision-support", "observer"]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Environment :: Console",
+  "Operating System :: POSIX :: Linux",
+  "Programming Language :: Python :: 3 :: Only",
+  "Topic :: Utilities",
+]
+
+[project.urls]
+Source = "https://github.com/subactor/twin-owner"
+Issues = "https://github.com/subactor/twin-owner/issues"
+
+[project.scripts]
+twin-owner = "twin_owner.__main__:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["twin_owner"]
+
+[tool.hatch.build.targets.sdist]
+include = [
+  "/README.md",
+  "/VERSION",
+  "/pyproject.toml",
+  "/twin_owner/*.py",
+  "/twin_owner/owner.wellmanifest.yaml",
+  "/twin_owner/owner-demo.json",
+  "/tests/test_continuous.py",
+  "/tests/test_maintenance.py",
+  "/tests/test_owner.py",
+]
+
+[tool.pytest.ini_options]
+addopts = "-p wellmanifest_governance"
+testpaths = ["tests"]
+pythonpath = ["."]
+
+[tool.wellmanifest]
+standard = "0.20.187"
+revision = "e7895913f0be893087defc5517ccdee5f36a7b0f"
+gate = "project/governance-check.sh"

@@ -1,0 +1,55 @@
+name: Python distribution
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+        with:
+          python-version: '3.12'
+      - name: Run offline tests
+        run: python -B -W error::ResourceWarning -m unittest discover -s tests -v
+      - name: Build and verify both distributions
+        run: |
+          set -eu
+          python -m pip install build twine
+          python -m build
+          python -m twine check --strict dist/*
+          for artifact in "$PWD"/dist/*.whl "$PWD"/dist/*.tar.gz; do
+            sandbox=$(mktemp -d "$RUNNER_TEMP/twin.XXXXXXXX")
+            python -m venv "$sandbox/venv"
+            "$sandbox/venv/bin/python" -m pip install --no-deps "$artifact"
+            (
+              cd "$sandbox"
+              venv/bin/twin-owner --version
+              venv/bin/twin-owner advise > advice.json
+              venv/bin/python -I -m twin_owner advise > module.json
+              cmp advice.json module.json
+              venv/bin/python -I - <<'PY'
+          import json
+          from importlib.metadata import version
+          from pathlib import Path
+          import twin_owner
+
+          assert version("twin-owner") == twin_owner.__version__
+          result = json.loads(Path("advice.json").read_text())
+          assert result["source"] == "SYNTHETIC"
+          assert result["production_gate"] == "HOLD"
+          for key in ("execution_allowed", "dispatch", "acceptance_granted"):
+              assert result[key] is False
+          PY
+            )
+          done
