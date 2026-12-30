@@ -24,7 +24,7 @@
   "conflictsWith": [],
   "integrationTicket": null,
   "delivery": {
-    "acceptedBaseSha": "b254fec2d1994bc13193c9cfd5f061933d396ca5",
+    "acceptedBaseSha": "e5cbfb63fa4e49427cf1bdffbc37e17077cac43b",
     "targetBranch": "main",
     "outcome": "Bump twin-owner package version from 0.6.0 to 0.6.1 across VERSION, pyproject.toml, and twin_owner/__init__.py so a fresh local 0.6.1 wheel restores wellmanifest/python byte-for-byte parity without overwriting the published 0.6.0 artifact.",
     "nonGoals": [
