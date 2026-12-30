@@ -144,6 +144,46 @@ class OwnerCli(unittest.TestCase):
         self.assertEqual(r["prediction"], "ABSTAIN")
         self.assertIsNone(r["draft"])
 
+    def test_history_requires_a_valid_current_case(self):
+        history, case = self.x["history"], self.x["case"]
+        minimal = {k: case[k] for k in ("id", "kind")}
+        self.assertEqual(owner.predict(history, minimal), owner.predict(history, case))
+        self.assertEqual(owner.predict([], minimal)["prediction"], "ABSTAIN")
+        for change in (
+            {"id": 7},
+            {"id": "other"},
+            {"id": "C123456\n"},
+            {"kind": "typo"},
+            {"additional_note": False},
+            {"duplicate": 0},
+            {"evidence": False},
+        ):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                owner.predict(history, case | change)
+        for incomplete in ({}, {"id": case["id"]}, {"kind": "routine"}, None):
+            with self.subTest(case=incomplete), self.assertRaises(ValueError):
+                owner.predict(history, incomplete)
+        with self.assertRaises(ValueError):
+            owner.predict([history[0] | {"id": 7}], case)
+
+    def test_synthetic_comparison_validates_the_case_identifier(self):
+        pair = self.x["pair"]
+        for invalid in ("", 7, None, False):
+            rows = {k: row | {"id": invalid} for k, row in pair.items()}
+            for sample in (rows, None):
+                with (
+                    self.subTest(invalid=invalid, pair=sample is not None),
+                    self.assertRaises(ValueError),
+                ):
+                    owner.compare(sample, invalid, self.m)
+        custom = {k: row | {"id": "external"} for k, row in pair.items()}
+        self.assertEqual(
+            owner.compare(custom, "external", self.m)["status"], "SYNTHETIC_PAIR"
+        )
+        self.assertEqual(
+            owner.compare(pair, "external", self.m)["status"], "INELIGIBLE"
+        )
+
     def test_reject_outcomes(self):
         row = self.x["pair"]["twin"]
         for k in ["accepted", "independent", "policy_ok", "id"]:
@@ -259,14 +299,22 @@ class CohortEvaluationTests(unittest.TestCase):
         rows = [self._pair("C000001", evidence_mode="synthetic")]
         for flag in ({"level": "L0"}, {"stopped": True}, {"revoked": True}):
             manifest = self.m | flag
-            with self.subTest(flag=flag, operation="evaluate"), self.assertRaises(ValueError):
+            with (
+                self.subTest(flag=flag, operation="evaluate"),
+                self.assertRaises(ValueError),
+            ):
                 owner.evaluate_cohort(rows, manifest)
-            with self.subTest(flag=flag, operation="compare"), self.assertRaises(ValueError):
+            with (
+                self.subTest(flag=flag, operation="compare"),
+                self.assertRaises(ValueError),
+            ):
                 owner.compare(demo["pair"], demo["case"]["id"], manifest)
 
         for level in ("L1", "L2"):
             manifest = self.m | {"level": level}
-            self.assertEqual(owner.evaluate_cohort(rows, manifest)["status"], "SYNTHETIC_ONLY")
+            self.assertEqual(
+                owner.evaluate_cohort(rows, manifest)["status"], "SYNTHETIC_ONLY"
+            )
             score = owner.compare(demo["pair"], demo["case"]["id"], manifest)
             self.assertEqual(score["status"], "SYNTHETIC_PAIR")
             self.assertIsNotNone(score["ODT_score"])
@@ -292,20 +340,32 @@ class CohortEvaluationTests(unittest.TestCase):
                     profile.write_text(json.dumps(self.m | flag))
                     output = StringIO()
                     with (
-                        patch.object(cli, "readsnapshot", wraps=cli.readsnapshot) as read,
+                        patch.object(
+                            cli, "readsnapshot", wraps=cli.readsnapshot
+                        ) as read,
                         redirect_stdout(output),
                     ):
-                        code = cli.main([
-                            "evaluate-cohort", "--manifest", str(profile), "--cohort", str(data)
-                        ])
+                        code = cli.main(
+                            [
+                                "evaluate-cohort",
+                                "--manifest",
+                                str(profile),
+                                "--cohort",
+                                str(data),
+                            ]
+                        )
                     read.assert_called_once_with(profile)
                     self.assertEqual(code, 2)
                     result = json.loads(output.getvalue())
                     self.assertEqual(result["status"], "HOLD")
                     self.assertEqual(result["reason"], reason)
                     self.assertEqual(result["production_gate"], "HOLD")
-                    for key in ("execution_allowed", "grants_execution_authority",
-                                "acceptance_granted", "automatic_promotion"):
+                    for key in (
+                        "execution_allowed",
+                        "grants_execution_authority",
+                        "acceptance_granted",
+                        "automatic_promotion",
+                    ):
                         self.assertIs(result[key], False)
                     for key in ("cohort_digest", "metrics", "evaluation_digest"):
                         self.assertNotIn(key, result)
@@ -322,14 +382,22 @@ class CohortEvaluationTests(unittest.TestCase):
         self.assertIs(res["automatic_promotion"], False)
         self.assertEqual(
             res["counts"],
-            {"total": 0, "eligible": 0, "synthetic": 0, "unverified": 0, "ineligible": 0},
+            {
+                "total": 0,
+                "eligible": 0,
+                "synthetic": 0,
+                "unverified": 0,
+                "ineligible": 0,
+            },
         )
         self.assertTrue(all(v is None for v in res["metrics"].values()))
         self.assertIsNone(res["agreement_rate"])
         self.assertTrue(res["evaluation_digest"].startswith("sha256:"))
 
     def test_synthetic_and_unverified_cohorts_never_emit_measured_metrics(self):
-        syn = owner.evaluate_cohort([self._pair("C000001", evidence_mode="synthetic")], self.m)
+        syn = owner.evaluate_cohort(
+            [self._pair("C000001", evidence_mode="synthetic")], self.m
+        )
         self.assertEqual(syn["status"], "SYNTHETIC_ONLY")
         self.assertEqual(syn["counts"]["synthetic"], 1)
         self.assertEqual(syn["counts"]["eligible"], 0)
@@ -345,25 +413,57 @@ class CohortEvaluationTests(unittest.TestCase):
         self.assertTrue(all(v is None for v in unv["metrics"].values()))
         self.assertIsNone(unv["agreement_rate"])
 
-    def test_independent_verified_cohort_computes_exact_six_metrics_and_excludes_ineligible(self):
+    def test_independent_verified_cohort_computes_exact_six_metrics_and_excludes_ineligible(
+        self,
+    ):
         p1 = self._pair(
             "C000001",
-            owner_result={"minutes": 30, "risk": 10, "cost": 50, "quality": 80, "rework": 2},
-            twin_result={"minutes": 15, "risk": 10, "cost": 40, "quality": 90, "rework": 1},
+            owner_result={
+                "minutes": 30,
+                "risk": 10,
+                "cost": 50,
+                "quality": 80,
+                "rework": 2,
+            },
+            twin_result={
+                "minutes": 15,
+                "risk": 10,
+                "cost": 40,
+                "quality": 90,
+                "rework": 1,
+            },
             owner_decision="RECOMMEND_REVIEW",
             twin_decision="RECOMMEND_REVIEW",
         )
         p2 = self._pair(
             "C000002",
-            owner_result={"minutes": 60, "risk": 0, "cost": 100, "quality": 100, "rework": 0},
-            twin_result={"minutes": 30, "risk": 10, "cost": 50, "quality": 90, "rework": 2},
+            owner_result={
+                "minutes": 60,
+                "risk": 0,
+                "cost": 100,
+                "quality": 100,
+                "rework": 0,
+            },
+            twin_result={
+                "minutes": 30,
+                "risk": 10,
+                "cost": 50,
+                "quality": 90,
+                "rework": 2,
+            },
             owner_decision="RECOMMEND_REVIEW",
             twin_decision="HOLD",
         )
         p_ineligible_flag = self._pair("C000003", twin_flags=(True, False, True))
         p_ineligible_limit = self._pair(
             "C000004",
-            twin_result={"minutes": 61, "risk": 0, "cost": 10, "quality": 90, "rework": 0},
+            twin_result={
+                "minutes": 61,
+                "risk": 0,
+                "cost": 10,
+                "quality": 90,
+                "rework": 0,
+            },
         )
         p_synthetic = self._pair("C000005", evidence_mode="synthetic")
 
@@ -377,9 +477,18 @@ class CohortEvaluationTests(unittest.TestCase):
         self.assertIs(res["automatic_promotion"], False)
         self.assertEqual(
             res["counts"],
-            {"total": 5, "eligible": 2, "synthetic": 1, "unverified": 0, "ineligible": 2},
+            {
+                "total": 5,
+                "eligible": 2,
+                "synthetic": 1,
+                "unverified": 0,
+                "ineligible": 2,
+            },
         )
-        self.assertEqual(sum(v for k, v in res["counts"].items() if k != "total"), res["counts"]["total"])
+        self.assertEqual(
+            sum(v for k, v in res["counts"].items() if k != "total"),
+            res["counts"]["total"],
+        )
 
         self.assertAlmostEqual(res["metrics"]["quality_delta"], 0.0)
         self.assertAlmostEqual(res["metrics"]["cost_delta"], -30.0)
@@ -390,7 +499,9 @@ class CohortEvaluationTests(unittest.TestCase):
         u1_t = 50 * 0.9 + 20 * (1 - 15 / 60) + 20 * (1 - 40 / 100) + 10 * (1 - 10 / 20)
         u2_o = 50 * 1.0 + 20 * (1 - 60 / 60) + 20 * (1 - 100 / 100) + 10 * (1 - 0 / 20)
         u2_t = 50 * 0.9 + 20 * (1 - 30 / 60) + 20 * (1 - 50 / 100) + 10 * (1 - 10 / 20)
-        self.assertAlmostEqual(res["metrics"]["odt_score_mean"], (u1_t / u1_o + u2_t / u2_o) / 2)
+        self.assertAlmostEqual(
+            res["metrics"]["odt_score_mean"], (u1_t / u1_o + u2_t / u2_o) / 2
+        )
         self.assertAlmostEqual(res["agreement_rate"], 0.5)
 
     def test_rejects_malformed_pairs_duplicates_and_authority_fields(self):
@@ -408,7 +519,13 @@ class CohortEvaluationTests(unittest.TestCase):
             owner.evaluate_cohort([extra_auth], self.m)
         bool_rework = self._pair(
             "C000004",
-            owner_result={"minutes": 10, "risk": 0, "cost": 10, "quality": 90, "rework": False},
+            owner_result={
+                "minutes": 10,
+                "risk": 0,
+                "cost": 10,
+                "quality": 90,
+                "rework": False,
+            },
         )
         with self.assertRaises(ValueError):
             owner.evaluate_cohort([bool_rework], self.m)
@@ -514,9 +631,13 @@ class CohortEvaluationTests(unittest.TestCase):
 class DockUriInputSchemaClosureTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.manifest = json.loads((ROOT / "operations" / "dockuri.json").read_text(encoding="utf-8"))
+        cls.manifest = json.loads(
+            (ROOT / "operations" / "dockuri.json").read_text(encoding="utf-8")
+        )
         cls.ops_by_id = {op["id"]: op for op in cls.manifest["operations"]}
-        cls.owner_manifest = json.loads((PACKAGE / "owner.wellmanifest.yaml").read_text(encoding="utf-8"))
+        cls.owner_manifest = json.loads(
+            (PACKAGE / "owner.wellmanifest.yaml").read_text(encoding="utf-8")
+        )
         cls.demo = json.loads((PACKAGE / "owner-demo.json").read_text(encoding="utf-8"))
 
     def _assert_no_ref(self, node, path="$"):
@@ -562,7 +683,9 @@ class DockUriInputSchemaClosureTests(unittest.TestCase):
                     matches += 1
                 except AssertionError as exc:
                     errors.append(str(exc))
-            self.assertEqual(matches, 1, f"{path}: expected 1 oneOf match, got {matches}: {errors}")
+            self.assertEqual(
+                matches, 1, f"{path}: expected 1 oneOf match, got {matches}: {errors}"
+            )
             return
         if "const" in schema:
             self.assertEqual(value, schema["const"], path)
@@ -586,7 +709,10 @@ class DockUriInputSchemaClosureTests(unittest.TestCase):
             if "minLength" in schema:
                 self.assertGreaterEqual(len(value), schema["minLength"], path)
             if "pattern" in schema:
-                self.assertTrue(re.fullmatch(schema["pattern"], value), f"{path}: {value!r} !~ {schema['pattern']}")
+                self.assertTrue(
+                    re.fullmatch(schema["pattern"], value),
+                    f"{path}: {value!r} !~ {schema['pattern']}",
+                )
         if type(value) in (int, float):
             if "minimum" in schema:
                 self.assertGreaterEqual(value, schema["minimum"], path)
@@ -642,12 +768,20 @@ class DockUriInputSchemaClosureTests(unittest.TestCase):
             "predict_history.input",
         )
         self._validate(
-            {"pair": self.demo["pair"], "case_id": self.demo["case"]["id"], "m": self.owner_manifest},
+            {
+                "pair": self.demo["pair"],
+                "case_id": self.demo["case"]["id"],
+                "m": self.owner_manifest,
+            },
             self.ops_by_id["compare_synthetic_pair"]["inputSchema"],
             "compare_synthetic_pair.input[pair]",
         )
         self._validate(
-            {"pair": None, "case_id": self.demo["case"]["id"], "m": self.owner_manifest},
+            {
+                "pair": None,
+                "case_id": self.demo["case"]["id"],
+                "m": self.owner_manifest,
+            },
             self.ops_by_id["compare_synthetic_pair"]["inputSchema"],
             "compare_synthetic_pair.input[null]",
         )
@@ -660,7 +794,13 @@ class DockUriInputSchemaClosureTests(unittest.TestCase):
                 "independent": True,
                 "policy_ok": True,
                 "decision": "RECOMMEND_REVIEW",
-                "result": {"minutes": 45, "risk": 10, "cost": 50, "quality": 90, "rework": 1},
+                "result": {
+                    "minutes": 45,
+                    "risk": 10,
+                    "cost": 50,
+                    "quality": 90,
+                    "rework": 1,
+                },
             },
             "twin": {
                 "id": "C000101",
@@ -668,7 +808,13 @@ class DockUriInputSchemaClosureTests(unittest.TestCase):
                 "independent": True,
                 "policy_ok": True,
                 "decision": None,
-                "result": {"minutes": 30, "risk": 8, "cost": 35, "quality": 92, "rework": 0},
+                "result": {
+                    "minutes": 30,
+                    "risk": 8,
+                    "cost": 35,
+                    "quality": 92,
+                    "rework": 0,
+                },
             },
         }
         self._validate(
@@ -679,13 +825,42 @@ class DockUriInputSchemaClosureTests(unittest.TestCase):
 
     def test_empty_objects_rejected_on_every_nested_input_object(self):
         cases = [
-            ("classify_case.c", self.ops_by_id["classify_case"]["inputSchema"]["properties"]["c"]),
-            ("predict_history.history[0]", self.ops_by_id["predict_history"]["inputSchema"]["properties"]["history"]["items"]),
-            ("predict_history.case", self.ops_by_id["predict_history"]["inputSchema"]["properties"]["case"]),
-            ("compare_synthetic_pair.pair", self.ops_by_id["compare_synthetic_pair"]["inputSchema"]["properties"]["pair"]),
-            ("compare_synthetic_pair.m", self.ops_by_id["compare_synthetic_pair"]["inputSchema"]["properties"]["m"]),
-            ("evaluate_cohort.pairs[0]", self.ops_by_id["evaluate_cohort"]["inputSchema"]["properties"]["pairs"]["items"]),
-            ("evaluate_cohort.m", self.ops_by_id["evaluate_cohort"]["inputSchema"]["properties"]["m"]),
+            (
+                "classify_case.c",
+                self.ops_by_id["classify_case"]["inputSchema"]["properties"]["c"],
+            ),
+            (
+                "predict_history.history[0]",
+                self.ops_by_id["predict_history"]["inputSchema"]["properties"][
+                    "history"
+                ]["items"],
+            ),
+            (
+                "predict_history.case",
+                self.ops_by_id["predict_history"]["inputSchema"]["properties"]["case"],
+            ),
+            (
+                "compare_synthetic_pair.pair",
+                self.ops_by_id["compare_synthetic_pair"]["inputSchema"]["properties"][
+                    "pair"
+                ],
+            ),
+            (
+                "compare_synthetic_pair.m",
+                self.ops_by_id["compare_synthetic_pair"]["inputSchema"]["properties"][
+                    "m"
+                ],
+            ),
+            (
+                "evaluate_cohort.pairs[0]",
+                self.ops_by_id["evaluate_cohort"]["inputSchema"]["properties"]["pairs"][
+                    "items"
+                ],
+            ),
+            (
+                "evaluate_cohort.m",
+                self.ops_by_id["evaluate_cohort"]["inputSchema"]["properties"]["m"],
+            ),
         ]
         for label, schema in cases:
             with self.subTest(target=label), self.assertRaises(AssertionError):

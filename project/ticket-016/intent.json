@@ -1,0 +1,104 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-016",
+  "summary": "Validate advisory inputs against the closed case contracts",
+  "workstream": "integration",
+  "classification": {
+    "kind": "BUG",
+    "priority": "P1",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-016/**",
+    "lab/cotutorial/check_owner.py",
+    "tests/test_continuous.py",
+    "tests/test_lab.py",
+    "tests/test_owner.py",
+    "twin_owner/__main__.py",
+    "twin_owner/owner.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "bed65283a70c590aa61c7bcf2fbc647f3a2b2785",
+    "targetBranch": "main",
+    "outcome": "Reject cases and comparisons outside the existing DockURI input contracts before producing a positive decision.",
+    "nonGoals": [
+      "No change to the catalog, accepted input shapes, valid outputs or decision thresholds.",
+      "No queue writes, service replacement, new release, independent product acceptance or new authority."
+    ],
+    "complexity": "M",
+    "estimatedMinutes": 50,
+    "budgets": {
+      "maxImplementationFiles": 6,
+      "maxAffectedComponents": 3,
+      "maxPublicInterfaceChanges": 2,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Reuse the documented field types and required fields at the function boundary. Preserve the lighter history shape and optional classification identifier. Disabled profiles still short circuit before comparisons. Exercise the same public functions in the existing offline CoTutorial lab.",
+      "components": [
+        {
+          "name": "Advisory case input",
+          "paths": [
+            "twin_owner/__main__.py",
+            "twin_owner/owner.py"
+          ]
+        },
+        {
+          "name": "Core regression tests",
+          "paths": [
+            "tests/test_continuous.py",
+            "tests/test_owner.py"
+          ]
+        },
+        {
+          "name": "CoTutorial decision checks",
+          "paths": [
+            "lab/cotutorial/check_owner.py",
+            "tests/test_lab.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [
+        "Return HOLD on malformed classification and reject out-of-contract prediction or comparison input.",
+        "Include a count of malformed controls in the advisory lab output."
+      ],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert the correction through protected delivery if a valid input is rejected. No schema or state migration is involved."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "python -B -W error::ResourceWarning -m unittest discover -s tests -p test_owner.py -v",
+          "python -B -W error::ResourceWarning -m unittest discover -s tests -p test_continuous.py -v"
+        ],
+        "evidence": "Compare the same valid and malformed controls before and after the change. Verify the per-case result and retain existing scoring for eligible inputs."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "python -B -W error::ResourceWarning -m unittest discover -s tests -v",
+          "python -B -m pytest -q tests/",
+          "./project/governance-check.sh",
+          "wellman check"
+        ],
+        "evidence": "Record isolated CoTutorial probes, full tests and formatting, and distinguish review from execution or production authority."
+      }
+    ]
+  }
+}

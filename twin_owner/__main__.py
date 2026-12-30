@@ -104,21 +104,7 @@ def readsnapshot(path):
 
 
 def classify(c):
-    if not isinstance(c, dict):
-        return "HOLD"
-    flags = (
-        "criteria",
-        "scope",
-        "approval",
-        "evidence",
-        "version",
-        "duplicate",
-        "compatibility",
-        "kind",
-    )
-    if not all(k in c for k in flags):
-        return "HOLD"
-    if c["kind"] not in ("routine", "material", "unknown"):
+    if not owner.valid_case_fields(c) or not owner.CASE_FIELDS <= c.keys():
         return "HOLD"
     if c["kind"] != "routine":
         return "REVIEW_REQUIRED"

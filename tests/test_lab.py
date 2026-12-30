@@ -128,6 +128,7 @@ class Procedure(unittest.TestCase):
             {"RECOMMEND_REVIEW": 1, "HOLD": 2, "REVIEW_REQUIRED": 2},
         )
         self.assertEqual(result["disabled_profiles"], 3)
+        self.assertEqual(result["malformed_inputs_blocked"], 3)
         empty = self.run_probe("cohort")
         self.assertEqual((empty["eligible"], empty["unknown_metrics"]), (0, 6))
 
