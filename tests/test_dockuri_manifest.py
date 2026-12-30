@@ -34,12 +34,16 @@ def _load_runtime_callable(runtime_ref: str) -> Any:
     return getattr(module, symbol)
 
 
-def _walk_object_schemas(schema: Any, path: str = "$") -> list[tuple[str, dict[str, Any]]]:
+def _walk_object_schemas(
+    schema: Any, path: str = "$"
+) -> list[tuple[str, dict[str, Any]]]:
     found: list[tuple[str, dict[str, Any]]] = []
     if not isinstance(schema, dict):
         return found
     schema_type = schema.get("type")
-    if schema_type == "object" or (isinstance(schema_type, list) and "object" in schema_type):
+    if schema_type == "object" or (
+        isinstance(schema_type, list) and "object" in schema_type
+    ):
         found.append((path, schema))
     for key, prop in (schema.get("properties") or {}).items():
         found.extend(_walk_object_schemas(prop, f"{path}.properties.{key}"))
@@ -73,7 +77,9 @@ class TwinOwnerDockuriManifestTests(unittest.TestCase):
         cls.owner_manifest = json.loads(
             (PACKAGE_DIR / "owner.wellmanifest.yaml").read_text(encoding="utf-8")
         )
-        cls.demo = json.loads((PACKAGE_DIR / "owner-demo.json").read_text(encoding="utf-8"))
+        cls.demo = json.loads(
+            (PACKAGE_DIR / "owner-demo.json").read_text(encoding="utf-8")
+        )
 
     def test_envelope_and_catalog_boundaries(self) -> None:
         self.assertEqual(self.manifest["schema"], "wellmanifest.dockuri/manifest/v1")
@@ -119,7 +125,9 @@ class TwinOwnerDockuriManifestTests(unittest.TestCase):
         self.assertEqual(closed_objects, expected_closed)
         # 1 intentionally dynamic typed map: predict_history.outputSchema.properties.counts.
         self.assertEqual(typed_maps, 1)
-        counts_schema = self.ops_by_id["predict_history"]["outputSchema"]["properties"]["counts"]
+        counts_schema = self.ops_by_id["predict_history"]["outputSchema"]["properties"][
+            "counts"
+        ]
         self.assertEqual(
             counts_schema,
             {
@@ -135,6 +143,73 @@ class TwinOwnerDockuriManifestTests(unittest.TestCase):
                 self.assertTrue(callable(fn))
                 params = list(inspect.signature(fn).parameters)
                 self.assertEqual(params, op["inputSchema"]["required"])
+
+    def test_closed_case_inputs_at_declared_runtime_refs(self) -> None:
+        case = self.demo["case"]
+        history = self.demo["history"]
+        for operation, argument in (
+            ("classify_case", "c"),
+            ("predict_history", "case"),
+        ):
+            op = self.ops_by_id[operation]
+            schema = op["inputSchema"]["properties"][argument]
+            call = _load_runtime_callable(op["runtimeRef"])
+            self.assertIs(schema["additionalProperties"], False)
+            self.assertEqual(set(schema["properties"]), set(case))
+            required = set(schema["required"])
+            minimal = {key: case[key] for key in required}
+            classify = operation == "classify_case"
+            if classify:
+                self.assertEqual(required, set(case) - {"id"})
+                self.assertEqual(call(minimal), "RECOMMEND_REVIEW")
+            else:
+                self.assertEqual(required, {"id", "kind"})
+                self.assertEqual(call(history, minimal), call(history, case))
+
+            for key, rule in schema["properties"].items():
+                with self.subTest(operation=operation, missing=key):
+                    reduced = {name: v for name, v in case.items() if name != key}
+                    if classify:
+                        self.assertEqual(
+                            call(reduced), "HOLD" if key in required else call(case)
+                        )
+                    elif key in required:
+                        with self.assertRaises(ValueError):
+                            call(history, reduced)
+                    else:
+                        self.assertEqual(call(history, reduced), call(history, case))
+                with self.subTest(operation=operation, wrong_type=key):
+                    self.assertIn(rule["type"], ("string", "boolean"))
+                    invalid = case | {key: 0 if rule["type"] == "boolean" else None}
+                    if classify:
+                        self.assertEqual(call(invalid), "HOLD")
+                    else:
+                        with self.assertRaises(ValueError):
+                            call(history, invalid)
+            with self.subTest(operation=operation, extra=True):
+                extra = case | {"additional_note": False}
+                if classify:
+                    self.assertEqual(call(extra), "HOLD")
+                else:
+                    with self.assertRaises(ValueError):
+                        call(history, extra)
+
+    def test_matching_invalid_ids_do_not_validate_a_pair(self) -> None:
+        op = self.ops_by_id["compare_synthetic_pair"]
+        compare = _load_runtime_callable(op["runtimeRef"])
+        props = op["inputSchema"]["properties"]
+        identifier = props["case_id"]
+        self.assertEqual(identifier, {"type": "string", "minLength": 1})
+        rows = next(item for item in props["pair"]["oneOf"] if item["type"] == "object")
+        for schema in rows["properties"].values():
+            self.assertEqual(schema["properties"]["id"], identifier)
+        for invalid in ("", 7, None):
+            with self.subTest(identifier=invalid):
+                pair = {
+                    k: row | {"id": invalid} for k, row in self.demo["pair"].items()
+                }
+                with self.assertRaises(ValueError):
+                    compare(pair, invalid, self.owner_manifest)
 
     def test_smoke_classify_case(self) -> None:
         op = self.ops_by_id["classify_case"]
@@ -160,7 +235,9 @@ class TwinOwnerDockuriManifestTests(unittest.TestCase):
 
         case = dict(self.demo["case"])
         empty_res = predict([], case)
-        self.assertEqual(empty_res, {"support": 0, "counts": {}, "prediction": "ABSTAIN"})
+        self.assertEqual(
+            empty_res, {"support": 0, "counts": {}, "prediction": "ABSTAIN"}
+        )
 
         history = [
             {
@@ -209,7 +286,9 @@ class TwinOwnerDockuriManifestTests(unittest.TestCase):
         }
         ineligible_row = {**eligible_row, "independent": False}
         ineligible = compare(
-            {"owner": eligible_row, "twin": ineligible_row}, case_id, self.owner_manifest
+            {"owner": eligible_row, "twin": ineligible_row},
+            case_id,
+            self.owner_manifest,
         )
         self.assertEqual(ineligible, {"status": "INELIGIBLE", "ODT_score": None})
         self.assertIn(ineligible["status"], status_enum)
@@ -262,11 +341,23 @@ class TwinOwnerDockuriManifestTests(unittest.TestCase):
                 "independent": True,
                 "policy_ok": True,
                 "decision": "RECOMMEND_REVIEW",
-                "result": {"minutes": 10, "risk": 5, "cost": 10, "quality": 90, "rework": 1},
+                "result": {
+                    "minutes": 10,
+                    "risk": 5,
+                    "cost": 10,
+                    "quality": 90,
+                    "rework": 1,
+                },
             }
             twin_row = {
                 **base_row,
-                "result": {"minutes": 8, "risk": 4, "cost": 9, "quality": q_twin, "rework": 0},
+                "result": {
+                    "minutes": 8,
+                    "risk": 4,
+                    "cost": 9,
+                    "quality": q_twin,
+                    "rework": 0,
+                },
             }
             return {
                 "case_id": case_id,
@@ -312,8 +403,12 @@ class TwinOwnerDockuriManifestTests(unittest.TestCase):
             status_enum = set(out_schema["properties"]["status"]["enum"])
             counts_keys = set(out_schema["properties"]["counts"]["properties"].keys())
             metrics_keys = set(out_schema["properties"]["metrics"]["properties"].keys())
-            self.assertIs(out_schema["properties"]["counts"]["additionalProperties"], False)
-            self.assertIs(out_schema["properties"]["metrics"]["additionalProperties"], False)
+            self.assertIs(
+                out_schema["properties"]["counts"]["additionalProperties"], False
+            )
+            self.assertIs(
+                out_schema["properties"]["metrics"]["additionalProperties"], False
+            )
             for res in (res_empty, res_synth, res_unver, res_meas):
                 self.assertEqual(set(res.keys()), expected_keys)
                 self.assertIn(res["status"], status_enum)

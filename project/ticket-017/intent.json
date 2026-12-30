@@ -1,0 +1,81 @@
+{
+  "schema": "new-project.intent/v3",
+  "ticket": "ticket-017",
+  "summary": "Check closed advisory inputs through the DockURI runtime references",
+  "workstream": "application",
+  "classification": {
+    "kind": "BUG",
+    "priority": "P1",
+    "origin": "requested"
+  },
+  "allowedPaths": [
+    "project/ticket-017/**",
+    "tests/test_dockuri_manifest.py"
+  ],
+  "forbiddenPaths": [
+    "project/ticket-*/user-*.md"
+  ],
+  "stacks": [],
+  "dependsOn": [
+    "ticket-016"
+  ],
+  "conflictsWith": [],
+  "integrationTicket": null,
+  "delivery": {
+    "acceptedBaseSha": "ed8e37c6e51be1328415180f146680e9545741be",
+    "targetBranch": "main",
+    "outcome": "Exercise the closed case schemas against the catalog's actual decision functions.",
+    "nonGoals": [
+      "No change to the catalog, product code, release, actual owner data or privileges."
+    ],
+    "complexity": "S",
+    "estimatedMinutes": 25,
+    "budgets": {
+      "maxImplementationFiles": 1,
+      "maxAffectedComponents": 1,
+      "maxPublicInterfaceChanges": 0,
+      "maxRuntimeDependencies": 0
+    },
+    "architecture": {
+      "status": "accepted",
+      "decision": "Use the existing standard library fixture, manifest and runtime reference resolver. Drive negative tests from the advertised case fields and required properties. Confirm that both direct decisions and comparison identifiers respect the contract.",
+      "components": [
+        {
+          "name": "DockURI conformance tests",
+          "paths": [
+            "tests/test_dockuri_manifest.py"
+          ]
+        }
+      ],
+      "responsibilityChanges": false,
+      "interfaceChanges": [],
+      "dataChanges": [],
+      "ui": {
+        "impact": "none",
+        "states": [],
+        "evidence": []
+      },
+      "rollback": "Revert this test change through protected delivery if a future contract revision changes the advertised case shape."
+    },
+    "runtimeDependencies": [],
+    "validation": [
+      {
+        "criterion": "AC-01",
+        "commands": [
+          "python -B -W error::ResourceWarning -m unittest discover -s tests -p test_dockuri_manifest.py -v"
+        ],
+        "evidence": "Check all documented case properties using valid inputs and invalid types. Preserve the difference between optional and mandatory identifiers."
+      },
+      {
+        "criterion": "AC-02",
+        "commands": [
+          "python -B -W error::ResourceWarning -m unittest discover -s tests -v",
+          "python -B -m pytest -q tests/",
+          "./project/governance-check.sh",
+          "wellman check"
+        ],
+        "evidence": "Record unit, pytest, Ruff and governance results. Verify the four local CoTutorial checks and distinguish technical review from product acceptance."
+      }
+    ]
+  }
+}
