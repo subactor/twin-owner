@@ -9,7 +9,7 @@ import zipapp
 import zipfile
 from pathlib import Path
 
-from twin_owner import __version__, maintenance
+from twin_owner import __version__, maintenance, owner
 
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE = ROOT / "twin_owner"
@@ -198,3 +198,165 @@ class OwnerCli(unittest.TestCase):
         self.assertEqual(data["advice"], "HOLD")
         self.assertFalse(data["dispatch"])
         self.assertFalse(data["acceptance_granted"])
+
+
+class CohortEvaluationTests(unittest.TestCase):
+    def setUp(self):
+        self.m = json.loads((PACKAGE / "owner.wellmanifest.yaml").read_text())
+
+    def _pair(
+        self,
+        case_id,
+        evidence_mode="independent_verified",
+        owner_result=None,
+        twin_result=None,
+        owner_decision="RECOMMEND_REVIEW",
+        twin_decision="RECOMMEND_REVIEW",
+        owner_flags=(True, True, True),
+        twin_flags=(True, True, True),
+        owner_id=None,
+        twin_id=None,
+    ):
+        if owner_result is None:
+            owner_result = {
+                "minutes": 40,
+                "risk": 10,
+                "cost": 50,
+                "quality": 85,
+                "rework": 1,
+            }
+        if twin_result is None:
+            twin_result = {
+                "minutes": 25,
+                "risk": 5,
+                "cost": 30,
+                "quality": 90,
+                "rework": 0,
+            }
+        return {
+            "case_id": case_id,
+            "evidence_mode": evidence_mode,
+            "owner": {
+                "id": owner_id if owner_id is not None else case_id,
+                "accepted": owner_flags[0],
+                "independent": owner_flags[1],
+                "policy_ok": owner_flags[2],
+                "decision": owner_decision,
+                "result": owner_result,
+            },
+            "twin": {
+                "id": twin_id if twin_id is not None else case_id,
+                "accepted": twin_flags[0],
+                "independent": twin_flags[1],
+                "policy_ok": twin_flags[2],
+                "decision": twin_decision,
+                "result": twin_result,
+            },
+        }
+
+    def test_empty_cohort_returns_unknown_and_all_none_metrics(self):
+        res = owner.evaluate_cohort([], self.m)
+        self.assertEqual(res["schema"], owner.COHORT_SCHEMA)
+        self.assertEqual(res["authority"], owner.COHORT_AUTHORITY)
+        self.assertEqual(res["status"], "UNKNOWN")
+        self.assertEqual(res["production_gate"], "HOLD")
+        self.assertIs(res["execution_allowed"], False)
+        self.assertIs(res["grants_execution_authority"], False)
+        self.assertIs(res["acceptance_granted"], False)
+        self.assertIs(res["automatic_promotion"], False)
+        self.assertEqual(
+            res["counts"],
+            {"total": 0, "eligible": 0, "synthetic": 0, "unverified": 0, "ineligible": 0},
+        )
+        self.assertTrue(all(v is None for v in res["metrics"].values()))
+        self.assertIsNone(res["agreement_rate"])
+        self.assertTrue(res["evaluation_digest"].startswith("sha256:"))
+
+    def test_synthetic_and_unverified_cohorts_never_emit_measured_metrics(self):
+        syn = owner.evaluate_cohort([self._pair("C000001", evidence_mode="synthetic")], self.m)
+        self.assertEqual(syn["status"], "SYNTHETIC_ONLY")
+        self.assertEqual(syn["counts"]["synthetic"], 1)
+        self.assertEqual(syn["counts"]["eligible"], 0)
+        self.assertTrue(all(v is None for v in syn["metrics"].values()))
+        self.assertIsNone(syn["agreement_rate"])
+
+        unv = owner.evaluate_cohort(
+            [self._pair("C000002", evidence_mode="imported_unverified")], self.m
+        )
+        self.assertEqual(unv["status"], "UNVERIFIED")
+        self.assertEqual(unv["counts"]["unverified"], 1)
+        self.assertEqual(unv["counts"]["eligible"], 0)
+        self.assertTrue(all(v is None for v in unv["metrics"].values()))
+        self.assertIsNone(unv["agreement_rate"])
+
+    def test_independent_verified_cohort_computes_exact_six_metrics_and_excludes_ineligible(self):
+        p1 = self._pair(
+            "C000001",
+            owner_result={"minutes": 30, "risk": 10, "cost": 50, "quality": 80, "rework": 2},
+            twin_result={"minutes": 15, "risk": 10, "cost": 40, "quality": 90, "rework": 1},
+            owner_decision="RECOMMEND_REVIEW",
+            twin_decision="RECOMMEND_REVIEW",
+        )
+        p2 = self._pair(
+            "C000002",
+            owner_result={"minutes": 60, "risk": 0, "cost": 100, "quality": 100, "rework": 0},
+            twin_result={"minutes": 30, "risk": 10, "cost": 50, "quality": 90, "rework": 2},
+            owner_decision="RECOMMEND_REVIEW",
+            twin_decision="HOLD",
+        )
+        p_ineligible_flag = self._pair("C000003", twin_flags=(True, False, True))
+        p_ineligible_limit = self._pair(
+            "C000004",
+            twin_result={"minutes": 61, "risk": 0, "cost": 10, "quality": 90, "rework": 0},
+        )
+        p_synthetic = self._pair("C000005", evidence_mode="synthetic")
+
+        cohort = [p1, p2, p_ineligible_flag, p_ineligible_limit, p_synthetic]
+        res = owner.evaluate_cohort(cohort, self.m)
+        repeat = owner.evaluate_cohort(cohort, self.m)
+        self.assertEqual(res, repeat)
+        self.assertEqual(res["status"], "MEASURED_ADVISORY")
+        self.assertEqual(res["production_gate"], "HOLD")
+        self.assertIs(res["grants_execution_authority"], False)
+        self.assertIs(res["automatic_promotion"], False)
+        self.assertEqual(
+            res["counts"],
+            {"total": 5, "eligible": 2, "synthetic": 1, "unverified": 0, "ineligible": 2},
+        )
+        self.assertEqual(sum(v for k, v in res["counts"].items() if k != "total"), res["counts"]["total"])
+
+        self.assertAlmostEqual(res["metrics"]["quality_delta"], 0.0)
+        self.assertAlmostEqual(res["metrics"]["cost_delta"], -30.0)
+        self.assertAlmostEqual(res["metrics"]["owner_minutes_saved"], 22.5)
+        self.assertAlmostEqual(res["metrics"]["rework_delta"], 0.5)
+        self.assertAlmostEqual(res["metrics"]["risk_delta"], 5.0)
+        u1_o = 50 * 0.8 + 20 * (1 - 30 / 60) + 20 * (1 - 50 / 100) + 10 * (1 - 10 / 20)
+        u1_t = 50 * 0.9 + 20 * (1 - 15 / 60) + 20 * (1 - 40 / 100) + 10 * (1 - 10 / 20)
+        u2_o = 50 * 1.0 + 20 * (1 - 60 / 60) + 20 * (1 - 100 / 100) + 10 * (1 - 0 / 20)
+        u2_t = 50 * 0.9 + 20 * (1 - 30 / 60) + 20 * (1 - 50 / 100) + 10 * (1 - 10 / 20)
+        self.assertAlmostEqual(res["metrics"]["odt_score_mean"], (u1_t / u1_o + u2_t / u2_o) / 2)
+        self.assertAlmostEqual(res["agreement_rate"], 0.5)
+
+    def test_rejects_malformed_pairs_duplicates_and_authority_fields(self):
+        with self.assertRaises(ValueError):
+            owner.evaluate_cohort(
+                [self._pair("C000001"), self._pair("C000001")], self.m
+            )
+        bad_mode = self._pair("C000002")
+        bad_mode["evidence_mode"] = "self_attested"
+        with self.assertRaises(ValueError):
+            owner.evaluate_cohort([bad_mode], self.m)
+        extra_auth = self._pair("C000003")
+        extra_auth["grants_execution_authority"] = True
+        with self.assertRaises(ValueError):
+            owner.evaluate_cohort([extra_auth], self.m)
+        bool_rework = self._pair(
+            "C000004",
+            owner_result={"minutes": 10, "risk": 0, "cost": 10, "quality": 90, "rework": False},
+        )
+        with self.assertRaises(ValueError):
+            owner.evaluate_cohort([bool_rework], self.m)
+        bad_manifest = dict(self.m)
+        bad_manifest["authority"] = "GRANTED"
+        with self.assertRaises(ValueError):
+            owner.evaluate_cohort([], bad_manifest)
